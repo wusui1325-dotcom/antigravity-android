@@ -4,6 +4,7 @@ import android.content.Context;
 import android.text.TextUtils;
 import android.util.Log;
 
+import com.agy.R;
 import com.agy.runtime.RuntimeManager;
 import com.agy.util.CoreUrl;
 import com.agy.util.ErrorText;
@@ -94,8 +95,8 @@ public final class CoreProcessSupervisor {
                     }
                     // Ready timeout / launch death is fatal: no blind auto-restart.
                     if (CoreRuntimeState.lastError == null) {
-                        CoreRuntimeState.lastError =
-                                "core did not become ready within " + CoreReadyProbe.READY_TIMEOUT_MS + "ms";
+                        CoreRuntimeState.lastError = appContext.getString(
+                                R.string.core_not_ready, CoreReadyProbe.READY_TIMEOUT_MS);
                         CoreLogWriter.writeLine(log, CoreRuntimeState.lastError);
                     }
                     destroy(proc);
@@ -121,19 +122,19 @@ public final class CoreProcessSupervisor {
                 String tail = getLastLinesFromLog(appContext.getFilesDir(), 15);
                 if (attempt > CoreRestartPolicy.MAX_RESTARTS) {
                     CoreRuntimeState.restarting = false;
-                    CoreRuntimeState.lastError = "core crashed " + CoreRestartPolicy.MAX_RESTARTS
-                            + " times; giving up (last exit code " + code + ")"
-                            + (tail.isEmpty() ? "" : "\n--- core.log tail ---\n" + tail);
+                    CoreRuntimeState.lastError = appContext.getString(
+                            R.string.core_crashed_give_up, CoreRestartPolicy.MAX_RESTARTS, code)
+                            + (tail.isEmpty() ? "" : appContext.getString(R.string.core_log_tail) + tail);
                     CoreLogWriter.writeLine(log, CoreRuntimeState.lastError);
                     com.agy.log.CrashRecorder.recordCrash(appContext, code, System.currentTimeMillis() - readyAt, CoreRuntimeState.lastError, logBuffer);
                     break;
                 }
                 long delay = CoreRestartPolicy.delayFor(attempt);
                 CoreRuntimeState.restarting = true;
-                CoreRuntimeState.lastError = "core exited unexpectedly (code " + code
-                        + "); restarting in " + (delay / 1000) + "s (attempt "
-                        + attempt + "/" + CoreRestartPolicy.MAX_RESTARTS + ")"
-                        + (tail.isEmpty() ? "" : "\n--- core.log tail ---\n" + tail);
+                CoreRuntimeState.lastError = appContext.getString(
+                        R.string.core_restarting, code, (int) (delay / 1000),
+                        attempt, CoreRestartPolicy.MAX_RESTARTS)
+                        + (tail.isEmpty() ? "" : appContext.getString(R.string.core_log_tail) + tail);
                 Log.w(TAG, CoreRuntimeState.lastError);
                 CoreLogWriter.writeLine(log, CoreRuntimeState.lastError);
                 com.agy.log.CrashRecorder.recordCrash(appContext, code, System.currentTimeMillis() - readyAt, CoreRuntimeState.lastError, logBuffer);
@@ -167,8 +168,8 @@ public final class CoreProcessSupervisor {
                 int code = ProcessUtils.exitCode(proc);
                 ProcessUtils.sleep(200);
                 String lastLogs = getLastLinesFromLog(appContext.getFilesDir(), 10);
-                CoreRuntimeState.lastError = "core process exited before it became ready (exit code " + code + ")"
-                        + (lastLogs.isEmpty() ? "" : "\n--- core.log tail ---\n" + lastLogs);
+                CoreRuntimeState.lastError = appContext.getString(R.string.core_exited_early, code)
+                        + (lastLogs.isEmpty() ? "" : appContext.getString(R.string.core_log_tail) + lastLogs);
                 CoreLogWriter.writeLine(log, CoreRuntimeState.lastError);
                 return false;
             }

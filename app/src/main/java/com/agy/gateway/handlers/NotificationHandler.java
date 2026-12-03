@@ -30,13 +30,15 @@ public final class NotificationHandler {
     private void initChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager != null) {
             NotificationChannel tasks = new NotificationChannel(
-                    CHANNEL_TASKS, "Antigravity Tasks", NotificationManager.IMPORTANCE_DEFAULT);
-            tasks.setDescription("Notifications for ongoing AI agent and environment tasks");
+                    CHANNEL_TASKS, context.getString(com.agy.R.string.notif_channel_tasks),
+                    NotificationManager.IMPORTANCE_DEFAULT);
+            tasks.setDescription(context.getString(com.agy.R.string.notif_channel_tasks_desc));
             manager.createNotificationChannel(tasks);
 
             NotificationChannel alerts = new NotificationChannel(
-                    CHANNEL_ALERTS, "Antigravity Alerts", NotificationManager.IMPORTANCE_HIGH);
-            alerts.setDescription("High-priority alerts and task completions");
+                    CHANNEL_ALERTS, context.getString(com.agy.R.string.notif_channel_alerts),
+                    NotificationManager.IMPORTANCE_HIGH);
+            alerts.setDescription(context.getString(com.agy.R.string.notif_channel_alerts_desc));
             manager.createNotificationChannel(alerts);
         }
     }
@@ -57,7 +59,7 @@ public final class NotificationHandler {
                 return resp;
             }
 
-            String title = payload.optString("title", "Antigravity");
+            String title = payload.optString("title", context.getString(com.agy.R.string.notif_title));
             String message = payload.optString("message", "");
             int progress = payload.optInt("progress", -1);
             boolean ongoing = payload.optBoolean("ongoing", false);

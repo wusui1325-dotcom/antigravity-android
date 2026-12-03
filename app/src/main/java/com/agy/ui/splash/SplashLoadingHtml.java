@@ -14,6 +14,10 @@ public final class SplashLoadingHtml {
     }
 
     public static String getLoadingHtml(String foregroundColor, String backgroundColor) {
+        return getLoadingHtml(foregroundColor, backgroundColor, "載入中");
+    }
+
+    public static String getLoadingHtml(String foregroundColor, String backgroundColor, String loadingLabel) {
         return "<!DOCTYPE html>\n"
                 + "<html>\n"
                 + "<head>\n"
@@ -52,7 +56,8 @@ public final class SplashLoadingHtml {
                 + "</style>\n"
                 + "</head>\n"
                 + "<body>\n"
-                + "  <span style=\"display:inline-flex;align-items:center;gap:2px;height:16px;padding:0 4px;opacity:0.5;\" aria-label=\"Loading\">\n"
+                + "  <span style=\"display:inline-flex;align-items:center;gap:2px;height:16px;padding:0 4px;opacity:0.5;\" aria-label=\""
+                + (loadingLabel == null ? "載入中" : loadingLabel) + "\">\n"
                 + "    <span class=\"animate-dot-bounce\" style=\"animation-delay:0ms;\"></span>\n"
                 + "    <span class=\"animate-dot-bounce\" style=\"animation-delay:120ms;\"></span>\n"
                 + "    <span class=\"animate-dot-bounce\" style=\"animation-delay:240ms;\"></span>\n"
@@ -62,10 +67,14 @@ public final class SplashLoadingHtml {
     }
 
     public static void load(WebView splashView, String foregroundColor, String backgroundColor) {
+        load(splashView, foregroundColor, backgroundColor, "載入中");
+    }
+
+    public static void load(WebView splashView, String foregroundColor, String backgroundColor, String loadingLabel) {
         if (splashView == null) {
             return;
         }
-        splashView.loadDataWithBaseURL(null, getLoadingHtml(foregroundColor, backgroundColor),
+        splashView.loadDataWithBaseURL(null, getLoadingHtml(foregroundColor, backgroundColor, loadingLabel),
                 "text/html", "utf-8", null);
     }
 }

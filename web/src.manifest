@@ -56,3 +56,12 @@ src/patches/startup_ready/console-hook.js
 src/patches/startup_ready/detect-ui.js
 src/patches/startup_ready/arm.js
 src/patches/startup_ready/public-api.js
+
+bundle iife patches/zh_hant_ui.js
+src/patches/zh_hant_ui/dictionary.js
+src/patches/zh_hant_ui/apply.js
+src/patches/zh_hant_ui/public-api.js
+
+bundle iife patches/drive_workspace.js
+src/patches/drive_workspace/panel.js
+src/patches/drive_workspace/public-api.js

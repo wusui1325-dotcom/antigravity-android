@@ -1,7 +1,7 @@
 <div align="center">
 
   <p>
-    <a href="README.md">English</a> &nbsp;&bull;&nbsp; <b>Русский</b>
+    <a href="README.md">English</a> &nbsp;&bull;&nbsp; <a href="README.zh-Hant.md">繁體中文</a> &nbsp;&bull;&nbsp; <b>Русский</b>
   </p>
 
   <br/>

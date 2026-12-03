@@ -7,6 +7,8 @@ import android.app.Service;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 
+import com.agy.R;
+
 /** Builds and updates the low-importance ongoing core notification. */
 public final class ForegroundNotification {
 
@@ -21,10 +23,11 @@ public final class ForegroundNotification {
                 (NotificationManager) service.getSystemService(Service.NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager != null) {
             NotificationChannel channel = new NotificationChannel(
-                    CHANNEL_ID, "Core", NotificationManager.IMPORTANCE_LOW);
+                    CHANNEL_ID, service.getString(R.string.notif_channel_core),
+                    NotificationManager.IMPORTANCE_LOW);
             manager.createNotificationChannel(channel);
         }
-        Notification notification = build(service, "Core running");
+        Notification notification = build(service, service.getString(R.string.notif_core_running));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             service.startForeground(NOTIFICATION_ID, notification,
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
@@ -51,7 +54,7 @@ public final class ForegroundNotification {
                 ? new Notification.Builder(service, CHANNEL_ID)
                 : new Notification.Builder(service);
         return builder
-                .setContentTitle("Antigravity")
+                .setContentTitle(service.getString(R.string.notif_title))
                 .setContentText(status)
                 .setSmallIcon(icon)
                 .setOngoing(true)

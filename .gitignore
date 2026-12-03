@@ -6,6 +6,9 @@ cache/
 *.dex
 *.class
 
+# Local developer overrides (Drive OAuth client ID, etc.). Never commit secrets.
+config/local.env
+
 # Archives and binaries
 *.tar
 *.tar.gz

@@ -1,7 +1,7 @@
 <div align="center">
 
   <p>
-    <b>English</b> &nbsp;&bull;&nbsp; <a href="README.ru.md">Русский</a>
+    <b>English</b> &nbsp;&bull;&nbsp; <a href="README.zh-Hant.md">繁體中文</a> &nbsp;&bull;&nbsp; <a href="README.ru.md">Русский</a>
   </p>
 
   <br/>
@@ -15,6 +15,8 @@
 > *(Project is temporarily on hold for several months due to developer workload).*
 
 **Autonomous AI development environment running natively on Android & ARM64.**
+
+This repository is the Traditional Chinese and Google Drive edition, forked from [werdio325-png/antigravity-android](https://github.com/werdio325-png/antigravity-android) (Apache-2.0). The interface defaults to Traditional Chinese, workspaces can sync through Google Drive, and the application id is `com.agy.zhtw` so it installs beside the upstream app. See [繁體中文說明](README.zh-Hant.md) and [Google Drive setup](docs/GOOGLE_DRIVE_SETUP.md).
 
   [![Android](https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](https://android.com)
   [![Arch](https://img.shields.io/badge/ARM64-v8.0--A%2B-blue?style=flat-square)](https://arm.com)

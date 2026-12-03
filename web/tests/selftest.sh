@@ -36,4 +36,9 @@ for f in "$TMP"/web/generated/boot/*.js "$TMP"/web/generated/patches/*.js; do
     fi
 done
 
+node "$ROOT/web/tests/test_zh_hant.js"
+grep -Fq 'driveOpenWorkspace' "$TMP/web/generated/patches/drive_workspace.js"
+grep -Fq 'zh-Hant' "$TMP/web/generated/patches/zh_hant_ui.js"
+grep -Fq 'generated/patches/zh_hant_ui.js' "$TMP/web/index.html"
+
 echo "web build selftest: OK"

@@ -7,6 +7,7 @@ import android.view.View;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
 
+import com.agy.R;
 import com.agy.theme.ThemeManager;
 
 /**
@@ -60,7 +61,7 @@ public final class SplashController {
     /** First render of the loading splash (before any show* call). */
     public void loadInitial() {
         mode = MODE_LOADING;
-        SplashLoadingHtml.load(view, foreground(), background());
+        SplashLoadingHtml.load(view, foreground(), background(), loadingLabel());
     }
 
     /** Show the animated loading splash again (startup or post-restart ready). */
@@ -68,7 +69,7 @@ public final class SplashController {
         setVisible();
         if (mode != MODE_LOADING) {
             mode = MODE_LOADING;
-            SplashLoadingHtml.load(view, foreground(), background());
+            SplashLoadingHtml.load(view, foreground(), background(), loadingLabel());
         }
     }
 
@@ -80,7 +81,7 @@ public final class SplashController {
         setVisible();
         if (mode != MODE_TRANSIENT) {
             mode = MODE_TRANSIENT;
-            SplashOverlayHtml.show(view, "Restarting Antigravity", message,
+            SplashOverlayHtml.show(view, context.getString(R.string.splash_restart_title), message,
                     foreground(), background(), false);
         }
     }
@@ -94,7 +95,7 @@ public final class SplashController {
         mode = MODE_ERROR;
         setVisible();
         SplashRetryBridge.bind(view, context, retryListener);
-        SplashOverlayHtml.show(view, "Antigravity failed to start", message,
+        SplashOverlayHtml.show(view, context.getString(R.string.splash_fatal_title), message,
                 foreground(), background(), retryListener != null);
     }
 
@@ -141,7 +142,7 @@ public final class SplashController {
     public void refresh() {
         view.setBackgroundColor(Color.TRANSPARENT);
         if (mode == MODE_LOADING && !dismissed) {
-            SplashLoadingHtml.load(view, foreground(), background());
+            SplashLoadingHtml.load(view, foreground(), background(), loadingLabel());
         }
     }
 
@@ -156,5 +157,9 @@ public final class SplashController {
 
     private String background() {
         return theme.getBackgroundHex();
+    }
+
+    private String loadingLabel() {
+        return context.getString(R.string.splash_loading);
     }
 }

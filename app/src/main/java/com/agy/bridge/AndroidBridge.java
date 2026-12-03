@@ -3,6 +3,7 @@ package com.agy.bridge;
 import android.content.Context;
 import android.webkit.JavascriptInterface;
 
+import com.agy.drive.DriveBridge;
 import com.agy.runtime.RuntimeManager;
 import com.agy.shell.ShizukuBridge;
 import com.agy.theme.ThemeManager;
@@ -24,6 +25,7 @@ public final class AndroidBridge {
     private final ThemeBridge themeBridge;
     private final EngineBridge engine;
     private final EngineConfigJson config;
+    private final DriveBridge drive;
     private final String blobBridgeToken = createBlobBridgeToken();
     private volatile WeakReference<MainActivity> activityRef;
 
@@ -33,12 +35,14 @@ public final class AndroidBridge {
         this.themeBridge = new ThemeBridge(theme);
         this.engine = new EngineBridge(runtime);
         this.config = new EngineConfigJson(appContext, runtime, engine, shizuku, themeBridge);
+        this.drive = new DriveBridge(appContext);
     }
 
     /** Host activity, used to dismiss the native splash once the UI has painted. */
     public void setActivity(MainActivity activity) {
         this.activityRef = activity != null ? new WeakReference<MainActivity>(activity) : null;
         ui.setActivity(activity);
+        drive.setActivity(activity);
     }
 
     @JavascriptInterface
@@ -125,6 +129,53 @@ public final class AndroidBridge {
     }
 
     /** Saves a downloaded blob only for scripts holding the top-level document token. */
+    /** Local account snapshot. Contains no tokens. */
+    @JavascriptInterface
+    public String driveGetState() {
+        return drive.getState();
+    }
+
+    @JavascriptInterface
+    public void driveStartSignIn(String requestId) {
+        drive.startSignIn(requestId);
+    }
+
+    @JavascriptInterface
+    public void driveSignOut(String requestId) {
+        drive.signOut(requestId);
+    }
+
+    @JavascriptInterface
+    public void driveListWorkspaces(String requestId) {
+        drive.listWorkspaces(requestId);
+    }
+
+    @JavascriptInterface
+    public void driveBrowse(String requestId, String folderId) {
+        drive.browse(requestId, folderId);
+    }
+
+    @JavascriptInterface
+    public void driveCreateWorkspace(String requestId, String name) {
+        drive.createWorkspace(requestId, name);
+    }
+
+    @JavascriptInterface
+    public void driveOpenWorkspace(String requestId, String folderId) {
+        drive.openWorkspace(requestId, folderId);
+    }
+
+    @JavascriptInterface
+    public void driveSync(String requestId, String folderId) {
+        drive.syncWorkspace(requestId, folderId);
+    }
+
+    /** Stops background sync targeting after the user opens a local folder. */
+    @JavascriptInterface
+    public void driveClearActive() {
+        drive.clearActive();
+    }
+
     @JavascriptInterface
     public void saveBlob(String token, String base64Data, String filename, String mimeType) {
         if (!matchesNativeBridgeToken(token)) {

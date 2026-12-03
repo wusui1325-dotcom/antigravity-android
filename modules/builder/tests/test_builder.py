@@ -64,8 +64,21 @@ class TestBuilder(unittest.TestCase):
         res = subprocess.run(cmd, capture_output=True, text=True, cwd=project_root)
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertTrue(os.path.isfile(os.path.join(build_dir, "res", "values", "gen.xml")))
-        self.assertTrue(os.path.isfile(os.path.join(build_dir, "gen", "com", "agy", "BuildConfig.java")))
+        config_java = os.path.join(build_dir, "gen", "com", "agy", "BuildConfig.java")
+        self.assertTrue(os.path.isfile(config_java))
         self.assertTrue(os.path.isfile(os.path.join(build_dir, "AndroidManifest.xml")))
+        with open(config_java, encoding="utf-8") as fh:
+            generated = fh.read()
+        # Java sources stay in com.agy. The edition applicationId is separate
+        # and the Drive client id stays empty unless the build injects one.
+        self.assertIn("package com.agy;", generated)
+        self.assertIn('APPLICATION_ID = "com.agy.zhtw"', generated)
+        self.assertIn('DRIVE_CLIENT_ID = ""', generated)
+        self.assertIn('EDITION_DEFAULT_LOCALE = "zh-Hant"', generated)
+        with open(os.path.join(build_dir, "AndroidManifest.xml"), encoding="utf-8") as fh:
+            manifest = fh.read()
+        self.assertIn('package="com.agy.zhtw"', manifest)
+        self.assertIn("com.agy.zhtw.permission.INTERNAL_BROADCAST", manifest)
 
     def test_02_r_java_overlay_and_dedup(self):
         import subprocess
@@ -74,7 +87,8 @@ class TestBuilder(unittest.TestCase):
         android_jar = os.path.join(tools_dir, "android.jar")
         res_dir = os.path.join(project_root, "app", "src", "main", "res")
 
-        # Test release mode (com.agy) -> single call
+        # Release applicationId is com.agy.zhtw, so aapt emits that R plus the
+        # fallback com.agy.R imported by the Java sources.
         build_dir = os.path.join(self.tmp_dir, "build_rel")
         cmd_cfg = [sys.executable, os.path.join(BUILDER_DIR, "01_gen_config.py"), build_dir]
         subprocess.run(cmd_cfg, check=True, cwd=project_root)
@@ -85,10 +99,11 @@ class TestBuilder(unittest.TestCase):
         cmd_r = ["bash", os.path.join(BUILDER_DIR, "02_r_java.sh"), gen_dir, manifest, res_dir, android_jar, overlay_res]
         res = subprocess.run(cmd_r, capture_output=True, text=True)
         self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertNotIn("Generating fallback com.agy.R", res.stdout)
+        self.assertIn("Generating fallback com.agy.R", res.stdout)
         self.assertTrue(os.path.isfile(os.path.join(gen_dir, "com", "agy", "R.java")))
+        self.assertTrue(os.path.isfile(os.path.join(gen_dir, "com", "agy", "zhtw", "R.java")))
 
-        # Test dev mode (com.agy.dev) -> generates both com.agy.dev.R and fallback com.agy.R
+        # Dev applicationId com.agy.zhtw.dev still needs the com.agy.R fallback.
         build_dir_dev = os.path.join(self.tmp_dir, "build_dev")
         subprocess.run(cmd_cfg[:2] + [build_dir_dev], check=True, cwd=project_root, env={**os.environ, "DEV_MODE": "1"})
         gen_dir_dev = os.path.join(build_dir_dev, "gen")
@@ -100,7 +115,23 @@ class TestBuilder(unittest.TestCase):
         self.assertEqual(res_dev.returncode, 0, res_dev.stderr)
         self.assertIn("Generating fallback com.agy.R", res_dev.stdout)
         self.assertTrue(os.path.isfile(os.path.join(gen_dir_dev, "com", "agy", "R.java")))
-        self.assertTrue(os.path.isfile(os.path.join(gen_dir_dev, "com", "agy", "dev", "R.java")))
+        self.assertTrue(os.path.isfile(os.path.join(gen_dir_dev, "com", "agy", "zhtw", "dev", "R.java")))
+
+    def test_drive_client_id_comes_from_environment(self):
+        import subprocess
+        project_root = os.path.abspath(os.path.join(BUILDER_DIR, "..", ".."))
+        build_dir = os.path.join(self.tmp_dir, "build_drive")
+        client_id = "1234567890-example.apps.googleusercontent.com"
+        env = dict(os.environ)
+        env["AGY_DRIVE_CLIENT_ID"] = client_id
+        res = subprocess.run(
+            [sys.executable, os.path.join(BUILDER_DIR, "01_gen_config.py"), build_dir],
+            capture_output=True, text=True, cwd=project_root, env=env)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        config_java = os.path.join(build_dir, "gen", "com", "agy", "BuildConfig.java")
+        with open(config_java, encoding="utf-8") as fh:
+            generated = fh.read()
+        self.assertIn('DRIVE_CLIENT_ID = "%s"' % client_id, generated)
 
     def test_03_and_04_compile_and_dex_argfile(self):
         import subprocess

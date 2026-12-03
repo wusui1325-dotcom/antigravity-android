@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Edition default is Traditional Chinese. values/ is the fallback for every locale. -->
+    <string name="file_chooser_title">選擇媒體或檔案</string>
+    <string name="open_in_browser">用瀏覽器開啟</string>
+    <string name="core_start_timeout">核心在 %1$d 秒內未完成啟動</string>
+    <string name="core_start_failed">無法啟動核心服務：%1$s</string>
+    <string name="core_not_ready">核心在 %1$d 毫秒內未就緒</string>
+    <string name="core_crashed_give_up">核心已連續當機 %1$d 次，已停止重試（最後結束代碼 %2$d）</string>
+    <string name="core_restarting">核心意外結束（代碼 %1$d），將在 %2$d 秒後重新啟動（第 %3$d/%4$d 次）</string>
+    <string name="core_exited_early">核心在就緒前已結束（結束代碼 %1$d）</string>
+    <string name="core_log_tail">\n--- 核心記錄 ---\n</string>
+    <string name="core_supervisor_stopped">核心監督程序意外停止</string>
+    <string name="notif_channel_core">核心</string>
+    <string name="notif_core_running">核心執行中</string>
+    <string name="notif_core_stopped">核心已停止，請開啟應用程式以重試</string>
+    <string name="notif_title">Antigravity</string>
+    <string name="notif_channel_tasks">Antigravity 任務</string>
+    <string name="notif_channel_tasks_desc">進行中的 AI 代理與環境任務通知</string>
+    <string name="notif_channel_alerts">Antigravity 警示</string>
+    <string name="notif_channel_alerts_desc">高優先順序警示與任務完成通知</string>
+    <string name="splash_restart_title">正在重新啟動 Antigravity</string>
+    <string name="splash_fatal_title">Antigravity 無法啟動</string>
+    <string name="splash_unknown_error">未知錯誤</string>
+    <string name="splash_loading">載入中</string>
+    <string name="logs_copied">記錄已複製到剪貼簿</string>
+    <string name="logs_copy_failed">無法複製記錄：%1$s</string>
+    <string name="logs_saved">記錄已儲存至 %1$s</string>
+    <string name="logs_save_failed">無法將記錄寫入「下載」資料夾</string>
+    <string name="logs_share">分享記錄</string>
+    <string name="logs_export_failed">無法匯出記錄：%1$s</string>
+    <string name="logs_subject">Antigravity 記錄</string>
+    <string name="logs_read_error">讀取記錄檔失敗：%1$s</string>
+    <string name="download_need_permission">下載需要檔案存取權限</string>
+    <string name="download_permission_denied">檔案存取權限被拒絕</string>
+    <string name="download_no_webview">沒有 WebView，無法下載檔案</string>
+    <string name="download_bad_url">下載網址無效</string>
+    <string name="download_started">正在下載：%1$s</string>
+    <string name="download_saved">已儲存至「下載」：%1$s</string>
+    <string name="download_save_failed">儲存檔案失敗：%1$s</string>
+    <string name="download_failed">下載失敗：%1$s</string>
+    <string name="download_description">正在下載檔案</string>
+</resources>

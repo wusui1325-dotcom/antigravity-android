@@ -47,6 +47,15 @@ class TestContext(unittest.TestCase):
         paths = path_resolver.load_paths()
         self.assertEqual(paths["app_root"], "/data/user/0/com.agy/files")
 
+    def test_04b_home_selects_edition_package(self):
+        os.environ.pop("AGY_APPLICATION_ID", None)
+        os.environ.pop("APPLICATION_ID", None)
+        os.environ.pop("DEV_MODE", None)
+        os.environ["HOME"] = "/data/user/0/com.agy.zhtw/files"
+        self.assertEqual(path_resolver.get_application_id(), "com.agy.zhtw")
+        paths = path_resolver.load_paths()
+        self.assertEqual(paths["app_root"], "/data/user/0/com.agy.zhtw/files")
+
     def test_05_dynamic_application_id_env_var(self):
         os.environ["AGY_APPLICATION_ID"] = "com.agy.dev"
         paths = path_resolver.load_paths()

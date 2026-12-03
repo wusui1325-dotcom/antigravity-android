@@ -8,6 +8,8 @@ import android.os.Build;
 import android.os.Environment;
 import android.widget.Toast;
 
+import com.agy.R;
+
 import com.agy.core.CoreRuntimeState;
 import com.agy.runtime.RuntimeConfig;
 import com.agy.util.SensitiveDataRedactor;
@@ -35,8 +37,8 @@ public final class LogExporter {
 
     public static String collectDiagnostics(Context context) {
         StringBuilder sb = new StringBuilder();
-        sb.append("=== Antigravity Diagnostics ===\n");
-        sb.append("Timestamp: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date())).append("\n");
+        sb.append("=== Antigravity 診斷資料 ===\n");
+        sb.append("時間: ").append(new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date())).append("\n");
         String verName = RuntimeConfig.APP_VERSION_NAME;
         long verCode = RuntimeConfig.APP_VERSION_CODE;
         if (context != null) {
@@ -47,17 +49,17 @@ public final class LogExporter {
             } catch (Exception ignored) {
             }
         }
-        sb.append("App Version: ").append(verName).append(" (versionCode ").append(verCode).append(")\n");
-        sb.append("Device: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL)
+        sb.append("應用程式版本: ").append(verName).append(" (versionCode ").append(verCode).append(")\n");
+        sb.append("裝置: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL)
                 .append(" (").append(Build.DEVICE).append(")\n");
-        sb.append("Android OS: ").append(Build.VERSION.RELEASE)
+        sb.append("Android 版本: ").append(Build.VERSION.RELEASE)
                 .append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
-        sb.append("Supported ABIs: ").append(Arrays.toString(Build.SUPPORTED_ABIS)).append("\n");
-        sb.append("Last Error: ").append(CoreRuntimeState.lastError != null
-                ? SensitiveDataRedactor.redactLine(CoreRuntimeState.lastError) : "none").append("\n");
-        sb.append("Server URL: ").append(CoreRuntimeState.serverUrl != null
-                ? SensitiveDataRedactor.safeUrl(CoreRuntimeState.serverUrl) : "none").append("\n");
-        sb.append("\n=== Core Log (files/logs/core.log) ===\n");
+        sb.append("支援的 ABI: ").append(Arrays.toString(Build.SUPPORTED_ABIS)).append("\n");
+        sb.append("最後錯誤: ").append(CoreRuntimeState.lastError != null
+                ? SensitiveDataRedactor.redactLine(CoreRuntimeState.lastError) : "無").append("\n");
+        sb.append("伺服器網址: ").append(CoreRuntimeState.serverUrl != null
+                ? SensitiveDataRedactor.safeUrl(CoreRuntimeState.serverUrl) : "無").append("\n");
+        sb.append("\n=== 核心記錄 (files/logs/core.log) ===\n");
 
         if (context == null) {
             sb.append("(context is null; cannot locate log file)\n");
@@ -74,8 +76,8 @@ public final class LogExporter {
                 try (FileInputStream fis = new FileInputStream(logFile)) {
                     if (skipBytes > 0) {
                         long skipped = fis.skip(skipBytes);
-                        sb.append("... [truncated ").append(skipped).append(" bytes; showing last ")
-                                .append(len - skipped).append(" bytes of ").append(len).append(" total] ...\n");
+                        sb.append("... [已截斷 ").append(skipped).append(" 位元組，顯示最後 ")
+                                .append(len - skipped).append(" 位元組，共 ").append(len).append(" 位元組] ...\n");
                     }
                     try (BufferedReader reader = new BufferedReader(new InputStreamReader(fis, UTF8))) {
                         String line;
@@ -85,7 +87,9 @@ public final class LogExporter {
                     }
                 }
             } catch (Exception e) {
-                sb.append("Error reading log file: ").append(e.getMessage()).append("\n");
+                sb.append(context != null
+                        ? context.getString(R.string.logs_read_error, e.getMessage())
+                        : e.getMessage()).append("\n");
             }
         }
         return sb.toString();
@@ -101,10 +105,10 @@ public final class LogExporter {
             if (cm != null) {
                 ClipData clip = ClipData.newPlainText("Antigravity Logs", report);
                 cm.setPrimaryClip(clip);
-                Toast.makeText(context, "Logs copied to clipboard", Toast.LENGTH_SHORT).show();
+                Toast.makeText(context, context.getString(R.string.logs_copied), Toast.LENGTH_SHORT).show();
             }
         } catch (Exception e) {
-            Toast.makeText(context, "Failed to copy logs: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+            Toast.makeText(context, context.getString(R.string.logs_copy_failed, e.getMessage()), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -148,23 +152,23 @@ public final class LogExporter {
             }
 
             if (savedFile != null) {
-                Toast.makeText(context, "Logs saved to " + savedFile.getAbsolutePath(), Toast.LENGTH_LONG).show();
+                Toast.makeText(context, context.getString(R.string.logs_saved, savedFile.getAbsolutePath()), Toast.LENGTH_LONG).show();
             } else {
-                Toast.makeText(context, "Could not write logs to Downloads", Toast.LENGTH_SHORT).show();
+                Toast.makeText(context, context.getString(R.string.logs_save_failed), Toast.LENGTH_SHORT).show();
             }
 
             Intent sendIntent = new Intent(Intent.ACTION_SEND);
             sendIntent.setType("text/plain");
-            sendIntent.putExtra(Intent.EXTRA_SUBJECT, "Antigravity Logs");
+            sendIntent.putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.logs_subject));
             if (report.length() < MAX_LOG_BYTES) {
                 sendIntent.putExtra(Intent.EXTRA_TEXT, report);
             }
             sendIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            Intent chooser = Intent.createChooser(sendIntent, "Share logs");
+            Intent chooser = Intent.createChooser(sendIntent, context.getString(R.string.logs_share));
             chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             context.startActivity(chooser);
         } catch (Exception e) {
-            Toast.makeText(context, "Failed to export logs: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+            Toast.makeText(context, context.getString(R.string.logs_export_failed, e.getMessage()), Toast.LENGTH_SHORT).show();
         }
     }
 }
