@@ -60,8 +60,6 @@ function agyDriveCss() {
   style.id = 'agy-drive-style';
   style.textContent = ''
     + '#agy-drive-root{position:fixed;z-index:2147483000;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans TC",sans-serif}'
-    + '#agy-drive-btn{position:fixed;top:10px;right:10px;z-index:2147483000;border:0;border-radius:999px;'
-    + 'padding:8px 12px;background:#1a73e8;color:#fff;font-size:13px;line-height:1.2}'
     + '#agy-drive-sheet{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}'
     + '#agy-drive-card{background:#16181d;color:#f3f4f6;width:min(560px,100%);max-height:88vh;overflow:auto;'
     + 'border-radius:16px 16px 0 0;padding:16px 16px 24px;box-sizing:border-box}'
@@ -316,16 +314,6 @@ function addLang(row) {
   row.appendChild(btn);
 }
 
-function agyDriveInstallButton() {
-  if (document.getElementById('agy-drive-btn')) return;
-  agyDriveCss();
-  var btn = agyDriveEl('button', agyT('Google Drive'));
-  btn.id = 'agy-drive-btn';
-  btn.type = 'button';
-  btn.addEventListener('click', function () { agyDriveOpenSheet(); });
-  document.body.appendChild(btn);
-}
-
 function agyDriveWrapDialog() {
   var dialog = window.dialog;
   if (!dialog || typeof dialog.showOpenDialog !== 'function' || dialog.__agyDriveWrapped) return false;
@@ -361,7 +349,6 @@ function agyDriveScheduleSync() {
 }
 
 function installDriveWorkspace() {
-  agyDriveInstallButton();
   agyDriveWrapDialog();
   var tries = 0;
   var timer = setInterval(function () {

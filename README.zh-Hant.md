@@ -78,7 +78,7 @@ bash test_all_modules.sh
 bash web/tests/selftest.sh
 ```
 
-`config/local.env` 已在 `.gitignore`。沒有用戶端 ID 也可以建置，雲端硬碟按鈕會說明尚未設定，本機工作區與代理流程不受影響。
+`config/local.env` 已在 `.gitignore`。沒有用戶端 ID 也可以建置。介面不會顯示雲端硬碟按鈕；本機工作區與代理流程不受影響。
 
 ---
 

@@ -123,6 +123,7 @@ var ZH_HANT = {
   "Archive Workspace": "封存工作區",
   "Project": "專案",
   "Projects": "專案",
+  "Unknown Project": "未知專案",
   "New Project": "新增專案",
   "Create Project": "建立專案",
   "Project Name": "專案名稱",
@@ -134,6 +135,14 @@ var ZH_HANT = {
   "Conversation History": "對話紀錄",
   "Conversation Name": "對話名稱",
   "No conversations yet": "還沒有對話",
+  "No pinned conversations": "沒有已釘選的對話",
+  "Drop to add to group": "拖放到群組",
+  "Ask anything, @ to mention": "輸入任何內容，@ 提及",
+  "Ask anything, @ to mention, / for actions": "輸入任何內容，@ 提及，/ 執行動作",
+  "Message subagent, @ to mention": "傳送訊息給子代理，@ 提及",
+  "Message subagent, @ to mention, / for actions": "傳送訊息給子代理，@ 提及，/ 執行動作",
+  "Gemini 4 Neon High": "Gemini 4 Neon 高階",
+  "Message input": "訊息輸入",
   "All conversations": "所有對話",
   "Delete Conversation": "刪除對話",
   "Rename This Conversation": "重新命名此對話",
@@ -648,7 +657,21 @@ function zhClassName(el) {
   return typeof cls === 'string' ? cls : '';
 }
 
+function zhPlaceholderHost(el) {
+  var depth = 0;
+  while (el && depth < 6) {
+    if (el.nodeType === 1) {
+      if (el.getAttribute && el.getAttribute('aria-hidden') === 'true') return true;
+      if (/pointer-events-none|placeholder/i.test(zhClassName(el))) return true;
+    }
+    el = el.parentElement;
+    depth++;
+  }
+  return false;
+}
+
 function zhBlocked(el) {
+  if (zhPlaceholderHost(el)) return false;
   var depth = 0;
   while (el && depth < 8) {
     if (el.nodeType === 1) {
@@ -694,6 +717,10 @@ function zhChrome(el) {
 
 function zhShouldTranslate(node, core) {
   if (zhBlocked(node.parentElement)) return false;
+  // Any exact dictionary entry is chrome copy. The old "short labels only
+  // inside buttons" filter left "Projects" in English whenever the parent
+  // was a plain div or span.
+  if (Object.prototype.hasOwnProperty.call(ZH_HANT, core)) return true;
   if (zhChrome(node.parentElement)) return true;
   return core.indexOf(' ') >= 0 && core.length >= 8;
 }
@@ -718,28 +745,23 @@ function zhTranslateAttrs(el) {
 }
 
 function zhWalk(node) {
-  if (!node || zhApplying) return;
+  if (!node) return;
   if (node.nodeType === 3) {
     zhTranslateNode(node);
     return;
   }
-  if (node.nodeType !== 1) return;
-  if (ZH_SKIP[node.tagName] || node.id === 'agy-drive-root') return;
-  zhTranslateAttrs(node);
+  if (node.nodeType !== 1 && node.nodeType !== 11) return;
+  if (node.nodeType === 1 && node.id === 'agy-drive-root') return;
+  if (node.nodeType === 1) zhTranslateAttrs(node);
+  if (node.shadowRoot) zhWalk(node.shadowRoot);
+  if (node.nodeType === 1 && ZH_SKIP[node.tagName]) return;
   var kids = node.childNodes;
   for (var i = 0; i < kids.length; i++) zhWalk(kids[i]);
 }
 
-var zhApplying = false;
-
 function zhApplyTree(root) {
-  if (!root || zhApplying) return;
-  zhApplying = true;
-  try {
-    zhWalk(root);
-  } finally {
-    zhApplying = false;
-  }
+  if (!root) return;
+  zhWalk(root);
 }
 
 function installTranslator() {
@@ -749,7 +771,6 @@ function installTranslator() {
   var queued = false;
   var pending = [];
   var observer = new MutationObserver(function (records) {
-    if (zhApplying) return;
     for (var r = 0; r < records.length; r++) pending.push(records[r]);
     if (queued) return;
     queued = true;
@@ -757,19 +778,14 @@ function installTranslator() {
       queued = false;
       var batch = pending;
       pending = [];
-      zhApplying = true;
-      try {
-        for (var i = 0; i < batch.length; i++) {
-          var record = batch[i];
-          if (record.type === 'characterData') zhTranslateNode(record.target);
-          else if (record.type === 'attributes') zhTranslateAttrs(record.target);
-          else {
-            var added = record.addedNodes;
-            for (var n = 0; n < added.length; n++) zhWalk(added[n]);
-          }
+      for (var i = 0; i < batch.length; i++) {
+        var record = batch[i];
+        if (record.type === 'characterData') zhTranslateNode(record.target);
+        else if (record.type === 'attributes') zhTranslateAttrs(record.target);
+        else {
+          var added = record.addedNodes;
+          for (var n = 0; n < added.length; n++) zhWalk(added[n]);
         }
-      } finally {
-        zhApplying = false;
       }
     }, 30);
   });
@@ -779,6 +795,12 @@ function installTranslator() {
     characterData: true,
     attributes: true,
     attributeFilter: ['placeholder', 'aria-label', 'title']
+  });
+  // React commits the home screen after this script, and some WebViews
+  // deliver those mutations late. Repeat the walk so the first paint
+  // cannot stay in English.
+  [300, 1000, 3000].forEach(function (delay) {
+    setTimeout(function () { zhApplyTree(document.body || root); }, delay);
   });
 }
 
