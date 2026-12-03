@@ -184,3 +184,11 @@ bash modules/builder/tests/run_all.sh
 ### 8. Интеграция веб-сборщика и предотвращение утечки манифестов (исправлено)
 - **Проблема**: В `05_stage_assets.py` веб-ассеты копировались «как есть» из `web/` без предварительного запуска сборки, из-за чего изменения в `web/src/` могли не попадать в APK. Кроме того, в фильтре `web_ignore` отсутствовал `src.manifest`, в результате чего манифест исходников попадал в ресурсы APK.
 - **Исправление**: В `05_stage_assets.py` внедрен автоматический запуск `bash web/build.sh` перед стадированием ассетов, а файл `src.manifest` добавлен в список игнорирования `web_ignore`.
+
+---
+
+## 9. Edition application id and Drive client id
+
+`01_gen_config.py` reads `config/app.env`, then git-ignored `config/local.env`. `BuildConfig` stays in package `com.agy` so the Java sources do not move. The manifest `package` and the signature permission are rewritten to `PKG` (`com.agy.zhtw` for this edition, `com.agy.zhtw.dev` in `--dev`). `02_r_java.sh` still generates a fallback `com.agy.R`.
+
+`DRIVE_CLIENT_ID` is empty in git. A build injects it from `AGY_DRIVE_CLIENT_ID` or `DRIVE_OAUTH_CLIENT_ID` in `config/local.env`. Do not commit that file. See `docs/GOOGLE_DRIVE_SETUP.md`.

@@ -176,3 +176,11 @@ graph TD
 - **Интеграция `ExecHandler` с `rish` (ИСПРАВЛЕНО):** В `ExecHandler` реализован автоматический поиск пути к бинарнику `rish` (проверка `$PREFIX/bin/rish`, `files/runtime/bin/rish`), обязательная передача `RISH_APPLICATION_ID` (`context.getPackageName()`) для авторизации Shizuku и сброс потенциально конфликтующего `LD_LIBRARY_PATH`.
 - **Хардкод `/storage/emulated/0/` (ИСПРАВЛЕНО):** В `DocumentsContractHelper` и `LogExporter` жестко прописанный путь первичного пользователя заменен на `Environment.getExternalStorageDirectory().getAbsolutePath()`, гарантируя корректную работу в рабочих профилях (Work Profile) и для мультипользовательских окружений (`/storage/emulated/<userId>/`).
 - **Уязвимость `AppFileProvider` (ИСПРАВЛЕНО):** В `getFileForUri` добавлена проверка канонического пути (`file.getCanonicalPath()`) против разрешенных каталогов песочницы (`filesDir`, `cacheDir`, `dataDir`, `getExternalStorageDirectory()`, `getExternalFilesDir()`), защищающая от атак типа Path Traversal (`../`).
+
+---
+
+## 4. Traditional Chinese + Google Drive edition
+
+Package `com.agy.drive` adds a personal Drive workspace mirror. `DriveAuthManager` signs in with OAuth 2.0 PKCE and a loopback redirect (no client secret). `DriveSyncManager` mirrors one folder under `files/drive/workspaces/` and syncs it both ways. `DriveBridge` exposes that to the WebView as `window.Android.drive*` methods. Tokens stay in `files/drive/tokens/account.json` and are never returned to JavaScript.
+
+The core still opens a filesystem path. Drive workspaces are ordinary directories inside the app sandbox, so the existing agent, terminal, and local SAF folder flow are unchanged. User-visible native strings live in `res/values/strings.xml` and default to Traditional Chinese.

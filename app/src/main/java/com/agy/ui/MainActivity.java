@@ -23,6 +23,7 @@ import android.widget.FrameLayout;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.agy.R;
 import com.agy.bridge.AndroidBridge;
 import com.agy.core.CoreRuntimeState;
 import com.agy.core.CoreServiceLauncher;
@@ -125,7 +126,7 @@ public class MainActivity extends Activity
         }
         if (!appLoaded && CoreRuntimeState.serverUrl == null && !splash.isFatalShown()
                 && System.currentTimeMillis() > splashDeadline) {
-            splash.showFatalError("core did not start within " + (SPLASH_TIMEOUT_MS / 1000) + "s");
+            splash.showFatalError(getString(R.string.core_start_timeout, (int) (SPLASH_TIMEOUT_MS / 1000)));
         }
     }
 
@@ -171,8 +172,8 @@ public class MainActivity extends Activity
         try {
             CoreServiceLauncher.start(this);
         } catch (Exception e) {
-            showFatalError("cannot start core service: "
-                    + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+            String detail = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            showFatalError(getString(R.string.core_start_failed, detail));
         }
     }
 
@@ -207,6 +208,18 @@ public class MainActivity extends Activity
     @Override
     public void onPageFinished(String url) {
         Log.i(TAG, "onPageFinished " + SensitiveDataRedactor.safeUrl(url));
+    }
+
+    /** Runs a script in the hosted UI. Used by the Drive bridge. */
+    public void evaluateJs(String script) {
+        if (webViewHost == null || webViewHost.getWebView() == null || script == null) {
+            return;
+        }
+        try {
+            webViewHost.getWebView().evaluateJavascript(script, null);
+        } catch (Exception e) {
+            Log.w(TAG, "evaluateJs failed: " + e.getClass().getSimpleName());
+        }
     }
 
     /** Idempotent; called by AndroidBridge.onUiReady() on the main thread. */
@@ -368,7 +381,7 @@ public class MainActivity extends Activity
             try {
                 Intent defaultIntent = fileChooserParams.createIntent();
                 if (defaultIntent != null) {
-                    chooserIntent = Intent.createChooser(defaultIntent, "Select Media / Files");
+                    chooserIntent = Intent.createChooser(defaultIntent, getString(R.string.file_chooser_title));
                 }
             } catch (Throwable t) {
                 Log.w(TAG, "fileChooserParams.createIntent failed: " + t.getMessage());
@@ -397,7 +410,7 @@ public class MainActivity extends Activity
                     contentIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 }
             }
-            chooserIntent = Intent.createChooser(contentIntent, "Select Media / Files");
+            chooserIntent = Intent.createChooser(contentIntent, getString(R.string.file_chooser_title));
         }
 
         try {

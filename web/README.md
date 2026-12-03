@@ -235,3 +235,12 @@ bash web/tests/selftest.sh
 4. Проверку, что исходный `main.js` остался неизменным.
 5. Проверку генерации всех файлов и валидность путей в `index.html`.
 6. Верификацию отсутствия повторных IIFE-оберток в сгенерированных бандлах.
+7. Проверку словаря `zh_hant_ui` и вызовов Drive-моста (`web/tests/test_zh_hant.js`).
+
+---
+
+## 9. Traditional Chinese UI and Drive workspaces
+
+`web/src/patches/zh_hant_ui/` translates the bundled UI at runtime. The edition default is `zh-Hant`; `localStorage.ag_locale=en` switches back to English. Exact text nodes, placeholders, `aria-label`, and `title` are translated. Editors, terminals, and file-tree-like nodes are skipped, and short labels are only translated inside chrome (buttons, menus, headings) so file names stay untouched.
+
+`web/src/patches/drive_workspace/` wraps `window.dialog.showOpenDialog`. Choosing a Drive folder syncs it into the app sandbox and resolves the original promise with that local path. "Open a local folder" clears the active Drive workspace and falls through to the existing directory picker. A **Google Drive** button on the page can connect, browse, create, and sync without replacing local storage.

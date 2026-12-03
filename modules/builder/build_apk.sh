@@ -61,6 +61,11 @@ while [ $# -gt 0 ]; do
 done
 
 BASE_PREFIX="${CUSTOM_PREFIX:-antigravity}"
+cfg_get() { sed -n "s/^$1=//p" "$PROJECT_ROOT/config/app.env" | head -n 1; }
+PKG_REL="$(cfg_get PKG)"
+PKG_DEV_REL="$(cfg_get PKG_DEV)"
+PORT_REL="$(cfg_get PORT)"
+PORT_DEV_REL="$(cfg_get PORT_DEV)"
 
 if [ -n "$CUSTOM_OUT" ]; then
     OUT_APK="$CUSTOM_OUT"
@@ -68,18 +73,18 @@ if [ -n "$CUSTOM_OUT" ]; then
 elif [ "$DEV_MODE" = "1" ]; then
     if [ "$NO_BYPASS" = "0" ]; then
         OUT_APK="$DIST_DIR/${BASE_PREFIX}-dev-region-bypass.apk"
-        EDITION_LABEL="DEV EDITION WITH REGION BYPASS (com.agy.dev, port 45158, debuggable)"
+        EDITION_LABEL="DEV EDITION WITH REGION BYPASS (${PKG_DEV_REL}, port ${PORT_DEV_REL}, debuggable)"
     else
         OUT_APK="$DIST_DIR/${BASE_PREFIX}-dev.apk"
-        EDITION_LABEL="DEV EDITION STANDARD (com.agy.dev, port 45158, debuggable, standard gates)"
+        EDITION_LABEL="DEV EDITION STANDARD (${PKG_DEV_REL}, port ${PORT_DEV_REL}, debuggable, standard gates)"
     fi
 else
     if [ "$NO_BYPASS" = "0" ]; then
         OUT_APK="$DIST_DIR/${BASE_PREFIX}-region-bypass.apk"
-        EDITION_LABEL="RELEASE EDITION WITH REGION BYPASS (com.agy, port 45157, with account eligibility bypass)"
+        EDITION_LABEL="RELEASE EDITION WITH REGION BYPASS (${PKG_REL}, port ${PORT_REL}, with account eligibility bypass)"
     else
         OUT_APK="$DIST_DIR/${BASE_PREFIX}.apk"
-        EDITION_LABEL="RELEASE EDITION STANDARD (com.agy, port 45157, original gates)"
+        EDITION_LABEL="RELEASE EDITION STANDARD (${PKG_REL}, port ${PORT_REL}, original gates)"
     fi
 fi
 

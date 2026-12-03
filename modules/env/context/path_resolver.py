@@ -14,13 +14,20 @@ def get_application_id() -> str:
     1. AGY_APPLICATION_ID
     2. APPLICATION_ID
     3. DEV_MODE detection (if DEV_MODE == "1", default to "com.agy.dev")
-    4. Default "com.agy"
+    4. HOME, when it is an app data directory (/data/user/0/<package>/files)
+    5. Default "com.agy"
     """
     app_id = os.environ.get("AGY_APPLICATION_ID") or os.environ.get("APPLICATION_ID")
     if app_id:
         return app_id.strip()
     if os.environ.get("DEV_MODE") == "1":
         return "com.agy.dev"
+    home = os.environ.get("HOME") or ""
+    marker = "/data/user/0/"
+    if home.startswith(marker):
+        package = home[len(marker):].split("/", 1)[0]
+        if package.startswith("com.agy"):
+            return package
     return "com.agy"
 
 def load_paths(custom_spec: Optional[str] = None, app_id: Optional[str] = None) -> Dict[str, str]:

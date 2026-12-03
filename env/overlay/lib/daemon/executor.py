@@ -128,14 +128,17 @@ def _run_task_worker(task):
     success = False
     output = ""
     env = os.environ.copy()
-    env["PATH"] = f"/data/user/0/com.agy/files/usr/bin:{env.get('PATH', '')}"
-    env["HOME"] = "/data/user/0/com.agy/files"
+    # HOME is set by the host to this install's files dir. Fall back to the
+    # upstream package path only when the daemon is launched by hand.
+    home = env.get("HOME") or "/data/user/0/com.agy/files"
+    env["HOME"] = home
+    env["PATH"] = home + "/usr/bin:" + env.get("PATH", "")
     if convo_id:
         env["AGY_CONVERSATION_ID"] = convo_id
     if project:
         env["AGY_PROJECT_DIR"] = project
 
-    cwd = project if (project and os.path.isdir(project)) else "/data/user/0/com.agy/files"
+    cwd = project if (project and os.path.isdir(project)) else home
 
     try:
         res = subprocess.run(

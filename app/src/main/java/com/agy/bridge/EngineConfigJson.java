@@ -2,6 +2,8 @@ package com.agy.bridge;
 
 import android.content.Context;
 
+import com.agy.BuildConfig;
+import com.agy.drive.DriveConfig;
 import com.agy.runtime.RuntimeConfig;
 import com.agy.runtime.RuntimeManager;
 import com.agy.shell.ShizukuBridge;
@@ -45,6 +47,10 @@ public final class EngineConfigJson {
             o.put("appDataDir", runtime.getAppDataDir().getAbsolutePath());
             o.put("shizukuAvailable", shizuku.isAvailable());
             o.put("theme", theme.getTheme());
+            o.put("edition", BuildConfig.EDITION);
+            o.put("defaultLocale", BuildConfig.EDITION_DEFAULT_LOCALE);
+            o.put("driveConfigured", DriveConfig.isConfigured());
+            o.put("applicationId", BuildConfig.APPLICATION_ID);
             return o.toString();
         } catch (Exception e) {
             return "{}";

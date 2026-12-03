@@ -112,7 +112,7 @@ public final class CoreServerService extends Service {
                 CoreRuntimeState.serverUrl = null;
                 CoreRuntimeState.restarting = false;
                 if (CoreRuntimeState.lastError == null) {
-                    CoreRuntimeState.lastError = "core supervisor stopped unexpectedly";
+                    CoreRuntimeState.lastError = getString(com.agy.R.string.core_supervisor_stopped);
                 }
                 if (wakeLock != null) {
                     wakeLock.release();
@@ -124,7 +124,7 @@ public final class CoreServerService extends Service {
                     openUrlWatcher.stop();
                 }
                 ForegroundNotification.update(CoreServerService.this,
-                        "Core stopped — open app to retry");
+                        getString(com.agy.R.string.notif_core_stopped));
             }
         });
     }

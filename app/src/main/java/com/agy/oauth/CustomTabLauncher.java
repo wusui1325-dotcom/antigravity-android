@@ -108,7 +108,8 @@ public final class CustomTabLauncher {
         fallback.addCategory(Intent.CATEGORY_BROWSABLE);
         fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
-            Intent chooser = Intent.createChooser(fallback, "Open in browser");
+            Intent chooser = Intent.createChooser(fallback,
+                    context.getString(com.agy.R.string.open_in_browser));
             chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             context.startActivity(chooser);
             Log.i(TAG, "opened chooser for url="
