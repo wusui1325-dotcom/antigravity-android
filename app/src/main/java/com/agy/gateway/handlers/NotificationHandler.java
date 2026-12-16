@@ -30,13 +30,13 @@ public final class NotificationHandler {
     private void initChannels() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager != null) {
             NotificationChannel tasks = new NotificationChannel(
-                    CHANNEL_TASKS, "Antigravity Tasks", NotificationManager.IMPORTANCE_DEFAULT);
-            tasks.setDescription("Notifications for ongoing AI agent and environment tasks");
+                    CHANNEL_TASKS, "Antigravity 任務", NotificationManager.IMPORTANCE_DEFAULT);
+            tasks.setDescription("執行中的 AI 代理與環境任務通知");
             manager.createNotificationChannel(tasks);
 
             NotificationChannel alerts = new NotificationChannel(
-                    CHANNEL_ALERTS, "Antigravity Alerts", NotificationManager.IMPORTANCE_HIGH);
-            alerts.setDescription("High-priority alerts and task completions");
+                    CHANNEL_ALERTS, "Antigravity 警示", NotificationManager.IMPORTANCE_HIGH);
+            alerts.setDescription("高優先級警示與任務完成通知");
             manager.createNotificationChannel(alerts);
         }
     }

@@ -1,5 +1,7 @@
 package com.agy.core;
 
+import android.app.ActivityManager;
+import android.content.Context;
 import android.util.Log;
 
 import com.agy.runtime.RuntimeManager;
@@ -16,17 +18,18 @@ public final class CoreEnvironment {
     }
 
     public static void apply(RuntimeManager rm, ProcessBuilder pb) {
-        File files = rm.appContext().getFilesDir();
+        Context ctx = rm.appContext();
+        File files = ctx.getFilesDir();
         File bin = rm.getBinDir();
         Map<String, String> env = pb.environment();
         // HOME is the app files dir and never a temp dir; it is stable across
         // builds so the core always finds $HOME/.gemini (token, config, chats).
         env.put("HOME", files.getAbsolutePath());
-        env.put("TMPDIR", rm.appContext().getCacheDir().getAbsolutePath());
+        env.put("TMPDIR", ctx.getCacheDir().getAbsolutePath());
         Log.i(TAG, "core env: HOME=" + files.getAbsolutePath()
                 + " appDataDir=" + rm.getAppDataDir().getAbsolutePath()
                 + " projectsDir=" + rm.getProjectsDir().getAbsolutePath()
-                + " TMPDIR=" + rm.appContext().getCacheDir().getAbsolutePath());
+                + " TMPDIR=" + ctx.getCacheDir().getAbsolutePath());
         env.put("SSL_CERT_FILE", rm.getCertFile().getAbsolutePath());
         String inheritedPath = env.get("PATH");
         env.put("PATH", bin.getAbsolutePath()
@@ -54,6 +57,18 @@ public final class CoreEnvironment {
         env.put("LANG", "C.UTF-8");
         env.put("LC_ALL", "C.UTF-8");
 
+        // Go runtime memory & GC tuning for Android: dynamically cap heap based on
+        // device RAM (~35%, clamped to 384-2048 MiB) to prevent LMK OOM kills while
+        // keeping GC pauses low on high-memory devices.
+        if (!env.containsKey("GOMEMLIMIT")) {
+            long memLimitMiB = computeGoMemLimitMiB(ctx);
+            env.put("GOMEMLIMIT", memLimitMiB + "MiB");
+            Log.i(TAG, "tuned Go runtime: GOMEMLIMIT=" + memLimitMiB + "MiB GOGC=80");
+        }
+        if (!env.containsKey("GOGC")) {
+            env.put("GOGC", "80");
+        }
+
         // Pure-Go resolver keeps DNS independent of Android's missing /etc.
         String godebug = env.get("GODEBUG");
         env.put("GODEBUG", godebug == null || godebug.isEmpty()
@@ -78,5 +93,22 @@ public final class CoreEnvironment {
         // RuntimeManager.coreCommand() already preloads it into language_server via the
         // glibc loader's CLI argument: --preload <path>/liblse_compat.so.
         env.remove("LD_PRELOAD");
+    }
+
+    private static long computeGoMemLimitMiB(Context context) {
+        try {
+            ActivityManager am = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am != null) {
+                ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+                am.getMemoryInfo(mi);
+                long totalMiB = mi.totalMem / (1024L * 1024L);
+                if (totalMiB > 0) {
+                    long target = (totalMiB * 35L) / 100L;
+                    return Math.max(384L, Math.min(2048L, target));
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return 768L;
     }
 }

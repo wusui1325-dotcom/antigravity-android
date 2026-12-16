@@ -38,25 +38,33 @@ def prepare(dest_runtime_dir: str = DEFAULT_DEST, no_bypass: bool = False) -> bo
     app_base = "/data/user/0/com.agy.dev" if os.path.exists("/data/user/0/com.agy.dev") and os.access("/data/user/0/com.agy.dev", os.W_OK) else "/data/user/0/com.agy"
     cache_dir = os.environ.get("AGY_CACHE_DIR", os.path.join(app_base, "cache") if os.access(app_base, os.W_OK) else os.path.join(tempfile.gettempdir(), "agy_cache"))
     os.makedirs(cache_dir, exist_ok=True)
-    target_sha = TARGET_SHA_NO_BYPASS if no_bypass else TARGET_SHA_FULL
-    cache_tag = f"language_server_patched_{'nobypass_' if no_bypass else ''}{target_sha[:8]}"
+    import json as _json
+    checksums_path = os.path.join(core_dir, "spec", "checksums.json")
+    pristine_sha = ""
+    if os.path.isfile(checksums_path):
+        with open(checksums_path, "r", encoding="utf-8") as _cf:
+            pristine_sha = _json.load(_cf).get("binary", {}).get("sha256", "")
+    cache_key = pristine_sha[:12] if pristine_sha else "default"
+    cache_tag = f"language_server_patched_{'nobypass_' if no_bypass else ''}{cache_key}"
     cached_patched = os.path.join(cache_dir, cache_tag)
+    cached_sha_file = cached_patched + ".sha256"
 
     try:
         staged_bin = os.path.join(tmp_dir, "language_server")
         cache_valid = False
-        if os.path.isfile(cached_patched):
+        if os.path.isfile(cached_patched) and os.path.isfile(cached_sha_file):
             import hashlib
+            expected_cached = open(cached_sha_file).read().strip()
             hasher = hashlib.sha256()
             with open(cached_patched, "rb") as f:
                 while chunk := f.read(65536):
                     hasher.update(chunk)
-            if hasher.hexdigest() == target_sha:
+            if expected_cached and hasher.hexdigest() == expected_cached:
                 cache_valid = True
-                print(f"\n[1-2/4] Reusing cached patched core (SHA-256 verified: {target_sha[:8]}...)...")
+                print(f"\n[1-2/4] Reusing cached patched core (SHA-256 verified: {expected_cached[:8]}...)...")
                 shutil.copyfile(cached_patched, staged_bin)
             else:
-                print(f"\n[!] Cached core SHA mismatch ({hasher.hexdigest()[:8]} != {target_sha[:8]}); re-patching...")
+                print("\n[!] Cached core SHA mismatch; re-patching...")
 
         if not cache_valid:
             # 1. Extract pristine core to temporary staging area
@@ -70,7 +78,14 @@ def prepare(dest_runtime_dir: str = DEFAULT_DEST, no_bypass: bool = False) -> bo
             assert ok_patch, "Patch pipeline failed!"
             print("  [OK] Patches applied and verified.")
             try:
+                import hashlib as _hl
+                _h = _hl.sha256()
+                with open(staged_bin, "rb") as _sf:
+                    while _c := _sf.read(65536):
+                        _h.update(_c)
                 shutil.copyfile(staged_bin, cached_patched)
+                with open(cached_sha_file, "w") as _csf:
+                    _csf.write(_h.hexdigest())
             except Exception:
                 pass
 

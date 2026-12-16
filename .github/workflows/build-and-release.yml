@@ -5,13 +5,14 @@ on:
     tags:
       - 'v*'
     branches:
+      - main
       - dev
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Release Tag (e.g. v2.4.1)'
+        description: 'Release Tag (e.g. v2.5.0)'
         required: false
-        default: 'v2.4.1'
+        default: 'v2.5.0'
       draft:
         description: 'Create Draft Release'
         type: boolean
@@ -29,7 +30,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Both Release Editions
+    name: Build Antigravity Android APK (Traditional Chinese)
     runs-on: ubuntu-latest
 
     steps:
@@ -45,22 +46,26 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Python 3
+      - name: Setup Python 3 & Node.js
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
 
       - name: Install Android Build Tools & System Utilities
         run: |
           sudo apt-get update
           sudo apt-get install -y aapt zipalign apksigner file zip unzip gzip
 
-      - name: Prepare Vendor Inputs & Signing Keystore
+      - name: Prepare Vendor Inputs, Official Core & Signing Keystore
         env:
           VENDOR_URL: ${{ inputs.vendor_url || secrets.VENDOR_DOWNLOAD_URL }}
         run: |
           mkdir -p tools
-          
+
           # 1. Generate debug keystore if absent
           if [ ! -f "tools/debug.keystore" ]; then
             echo "[CI] Generating debug keystore..."
@@ -92,18 +97,18 @@ jobs:
             export AGY_HOME="$PWD/vendor"
           fi
 
-      - name: Build Standard Release APK (dist/antigravity.apk)
-        run: |
-          bash build.sh
+          # 5. Ensure official Antigravity ARM64 language_server core is present & verified
+          python3 tools/sync_official_agy.py --ensure-core
 
-      - name: Build Region Bypass Release APK (dist/antigravity-region-bypass.apk)
+      - name: Apply Traditional Chinese Overrides & Build Standard Release APK
         run: |
-          bash build.sh --region-bypass
+          python3 tools/apply_zh_tw_overrides.py
+          bash build.sh
 
       - name: Compute Cryptographic Checksums
         run: |
           cd dist
-          sha256sum antigravity.apk antigravity-region-bypass.apk > SHA256SUMS.txt
+          sha256sum antigravity.apk > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Upload Build Artifacts
@@ -112,7 +117,6 @@ jobs:
           name: antigravity-binaries
           path: |
             dist/antigravity.apk
-            dist/antigravity-region-bypass.apk
             dist/SHA256SUMS.txt
 
       - name: Publish GitHub Release
@@ -126,39 +130,11 @@ jobs:
           make_latest: true
           files: |
             dist/antigravity.apk
-            dist/antigravity-region-bypass.apk
             dist/SHA256SUMS.txt
           body: |
-            <div align="center">
-              <h3>Antigravity for Android</h3>
-              <p>Autonomous AI Coding Environment &bull; Native Bionic Userspace &bull; ARM64</p>
-            </div>
+            ### Antigravity for Android（繁體中文全面漢化版）
 
-            ---
-
-            ### Packages & Artifacts
-
-            | Package | Description |
-            | :--- | :--- |
-            | **`antigravity.apk`** | Standard production release with native bionic engine (com.agy, port 45157) |
-            | **`antigravity-region-bypass.apk`** | Region bypass edition with account eligibility check bypass (com.agy, port 45157) |
-            | **`SHA256SUMS.txt`** | Cryptographic checksums for package integrity verification |
-
-            ---
-
-            ### Key Highlights in this Release
-
-            * **Built-in Web Terminal & PTY Support (PR #19):** Enabled native built-in web terminal on Android userspace via length-preserving PTY shell binary patching (`/bin/bash` -> `/bin///sh`), resilient prioritized shell fallback hierarchy (`$PREFIX/bin/bash` -> `runtime/bin/bash` -> `/system/bin/sh`), and proper `TERM=xterm-256color` / `TERMINFO` environment configuration.
-            * **AAPT Build Reliability:** Fixed `aapt` crash with `SIGABRT (134)` on Android ARM64 userspace builds by ensuring `ANDROID_DATA` environment export.
-            * **Security Hardening (Issue #6):** Completely removed hardcoded `android:debuggable="true"` from production builds, preventing unauthorized access to OAuth credentials and internal user files via `run-as`. Dev builds now isolate debuggable flags to `--dev` builds.
-            * **Media & File Picker Overhaul (Issue #8):** Replaced SAF-only document picker with universal native Android chooser. Users can now attach photos, videos, and files directly from Gallery, Google Photos, or File Managers with automatic persistent URI permissions.
-            * **OAuth & Browser Redirection Streamlined:** Completely eliminated 80ms disk polling and temporary files. Direct stdout capture and clean native browser intent dispatching without AIDL overhead or IPC deadlocks.
-            * **ARMv8.0-A CPU Architecture & SIMD Emulation:** Added transparent atomic & SIMD emulation (`liblse_compat.so`) for FEAT_LSE, FEAT_RDM, and FEAT_FCMA, resolving `FATAL ERROR: This binary was compiled with lse enabled` and `SIGILL` crashes on Snapdragon 685 (Cortex-A53 / Redmi Note 12).
-            * **Torch / Flashlight Hardware Bridge:** Integrated hardware torch control bridge and CLI utility (`torch on/off`).
-            * **Integrated Log Export & Diagnostics:** Added "Copy Logs" and "Save Logs" actions to the startup failure splash overlay for one-tap troubleshooting.
-            * **Autonomous Background Micro-Daemon (`agy-daemon`):** Background task engine with triggers for delays, intervals, file watching, and GitHub notifications.
-
-            ---
-
-            > [!NOTE]
-            > **Seamless Upgrades:** Built with the consistent embedded signing keystore. You can install this update directly over previous v2.x releases without uninstalling or losing local projects.
+            - **官方最新核心基底**：升級至官方 Antigravity Linux ARM64 最新核心（含自動追蹤官方更新流程）。
+            - **全面無死角繁體中文漢化**：完整補齊官方 `zh-TW` 語系並強制啟用 i18n、加入執行期 DOM 備援翻譯，並將 Android 原生介面、下載提示、通知與日誌匯出全數漢化。
+            - **修復 Enter 鍵立即送出問題**：修正 Lexical 編輯器與輸入法組字行為，預設按下 Enter 插入換行，點擊送出按鈕或按 `Ctrl/Cmd+Enter` 送出（可於外觀設定切換）。
+            - **全方位效能優化**：WebView 靜態資源記憶體快取、預載語系檔、`content-visibility: auto` 列表虛擬化、Go 核心動態 `GOMEMLIMIT` / `GOGC=80` 調校與加速冷啟動探測。

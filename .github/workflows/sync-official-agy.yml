@@ -1,0 +1,78 @@
+name: Sync Official Antigravity Core
+
+on:
+  schedule:
+    # Check daily at 03:00 UTC for new official Antigravity Linux ARM64 releases
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Force re-sync even if already on latest version'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  sync:
+    name: Check & Sync Official Antigravity Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python 3.11 & Node.js 20
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Check Official Antigravity Version
+        id: check
+        run: |
+          set +e
+          python3 tools/sync_official_agy.py --check --json > official_check.json
+          rc=$?
+          cat official_check.json
+          LATEST=$(python3 -c 'import json; print(json.load(open("official_check.json"))["latest_version"])')
+          UPDATE=$(python3 -c 'import json; print(str(json.load(open("official_check.json"))["update_available"]).lower())')
+          echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
+          echo "update=$UPDATE" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Apply Official Update & Re-apply Traditional Chinese Patches
+        if: steps.check.outputs.update == 'true' || github.event.inputs.force == 'true'
+        run: |
+          FLAGS="--apply --bump-app-version"
+          if [ "${{ github.event.inputs.force }}" = "true" ]; then
+            FLAGS="$FLAGS --force"
+          fi
+          python3 tools/sync_official_agy.py $FLAGS
+          # Keep repo lean; CI fetches the verified official core binary deterministically on build.
+          rm -f modules/core/pristine/language_server.tar.gz
+
+      - name: Commit & Tag Synced Official Update
+        if: steps.check.outputs.update == 'true' || github.event.inputs.force == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -n "$(git status --porcelain)" ]; then
+            LATEST="${{ steps.check.outputs.latest }}"
+            APP_VER=$(grep '^APP_VERSION_NAME=' config/app.env | cut -d= -f2)
+            git add config/app.env modules/core/spec/ web/
+            git commit -m "chore(sync): update official Antigravity core to v${LATEST} (App v${APP_VER})"
+            git push origin HEAD:main
+            TAG="v${APP_VER}-agy-${LATEST}"
+            git tag -f "$TAG"
+            git push origin "$TAG" --force
+          else
+            echo "No repository changes after sync."
+          fi

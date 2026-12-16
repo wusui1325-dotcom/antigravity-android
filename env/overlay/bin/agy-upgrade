@@ -1,10 +1,10 @@
 #!/data/user/0/com.agy/files/usr/bin/bash
-# agy-upgrade - Safe Antigravity update, backup, and state preservation manager.
+# agy-upgrade - Antigravity 安全更新、官方版本追蹤、備份與狀態保留管理工具
 #
-# Preserves:
-#   1. Agent State: Brain, conversation history, skills, rules, config, projects (~/.gemini/)
-#   2. User Packages & Libs: Packages installed via pkg, pip, npm, and user shell configs
-#   3. External Storage Safeguard: Keeps backups in /storage/emulated/0/Documents/antigravity-backup/
+# 保留項目：
+#   1. 代理狀態：大腦記憶、對話紀錄、技能、規則、設定、專案 (~/.gemini/)
+#   2. 使用者套件與函式庫：透過 pkg、pip、npm 安裝的套件與 Shell 設定
+#   3. 外部儲存備份：儲存於 /storage/emulated/0/Documents/antigravity-backup/
 #
 set -euo pipefail
 
@@ -14,6 +14,7 @@ export HOME="${HOME:-$(dirname "$PREFIX")}"
 export PATH="$PREFIX/bin:$PATH"
 
 BACKUP_ROOT="/storage/emulated/0/Documents/antigravity-backup"
+REPO_SLUG="${AGY_RELEASE_REPO:-wusui1325-dotcom/antigravity-android}"
 PYTHON_BIN="$PREFIX/bin/python3"
 if [ ! -x "$PYTHON_BIN" ]; then
     PYTHON_BIN="python3"
@@ -23,30 +24,121 @@ mkdir -p "$BACKUP_ROOT"
 
 usage() {
     cat << 'EOF'
-Antigravity Safe Upgrade & State Preservation Manager (agy-upgrade)
+Antigravity 安全更新與狀態保留管理工具 (agy-upgrade)
 
-Usage:
-  agy-upgrade backup [destination.tar.gz]   Create a complete backup of agent brain, skills,
-                                            rules, and user package manifests.
-  agy-upgrade restore [backup.tar.gz]       Restore agent brain, skills, and reinstall user packages.
-  agy-upgrade apply <path_to_apk>           Safe 1-step upgrade: backs up current state, then
-                                            installs new APK via pm install -r.
-  agy-upgrade list                          List all available backups in external storage.
-  agy-upgrade status                        Display current agent memory, skills, and package stats.
+用法：
+  agy-upgrade check-official                檢查官方 Antigravity 最新版本與本專案最新 APK 發行版
+  agy-upgrade official                      自動下載最新發行版 APK 並執行安全原地升級
+  agy-upgrade backup [目標路徑.tar.gz]      完整備份代理大腦、技能、規則與使用者套件清單
+  agy-upgrade restore [備份檔.tar.gz]       還原代理大腦、技能並重新安裝使用者套件
+  agy-upgrade apply <APK 檔案路徑>          單步安全升級：先備份目前狀態，再透過系統安裝新 APK
+  agy-upgrade list                          列出外部儲存空間中所有可用的備份檔
+  agy-upgrade status                        顯示目前代理記憶、技能與已安裝套件統計
 
-Aliases:
+別名：
   agy-backup  -> agy-upgrade backup
   agy-restore -> agy-upgrade restore
 EOF
 }
 
+cmd_check_official() {
+    echo "============================================================"
+    echo "  檢查官方 Antigravity 最新版本與 Android 發行版"
+    echo "============================================================"
+    "$PYTHON_BIN" - << PYEOF
+import gzip, json, re, urllib.request
+
+UA = "Mozilla/5.0 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)"
+REPO = "$REPO_SLUG"
+
+def get_text(url):
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Encoding": "gzip"})
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        raw = resp.read()
+        if resp.headers.get("Content-Encoding", "").lower() == "gzip":
+            raw = gzip.decompress(raw)
+        return raw.decode("utf-8", errors="replace")
+
+try:
+    html = get_text("https://antigravity.google/download")
+    m = re.findall(r"antigravity-hub/([0-9]+\.[0-9]+\.[0-9]+)-([0-9]+)/linux-arm/Antigravity\.tar\.gz", html)
+    if m:
+        ver, build = sorted(m, key=lambda x: tuple(int(n) for n in x[0].split(".")))[-1]
+        print(f"官方 Antigravity 最新版本：v{ver} (build {build})")
+    else:
+        print("官方 Antigravity 最新版本：無法解析下載頁面")
+except Exception as e:
+    print(f"[警告] 無法連線至官方下載頁面：{e}")
+
+try:
+    rel_json = json.loads(get_text(f"https://api.github.com/repos/{REPO}/releases/latest"))
+    tag = rel_json.get("tag_name", "未知")
+    pub = rel_json.get("published_at", "")
+    apk_url = ""
+    for a in rel_json.get("assets", []):
+        if a.get("name", "").endswith(".apk"):
+            apk_url = a.get("browser_download_url", "")
+            break
+    print(f"Android 最新發行版：{tag} ({pub})")
+    if apk_url:
+        print(f"APK 下載網址：{apk_url}")
+        print("提示：執行 'agy-upgrade official' 即可自動備份並升級至最新版本。")
+except Exception as e:
+    print(f"[提示] 尚未取得 GitHub 最新發行版資訊：{e}")
+PYEOF
+}
+
+cmd_official() {
+    echo "============================================================"
+    echo "  從最新發行版自動下載並升級 Antigravity"
+    echo "============================================================"
+    local dl_apk="$BACKUP_ROOT/latest_official_update.apk"
+    "$PYTHON_BIN" - << PYEOF
+import gzip, json, sys, urllib.request
+
+UA = "Mozilla/5.0 (compatible; Google-Agent; +https://developers.google.com/crawling/docs/crawlers-fetchers/google-agent)"
+REPO = "$REPO_SLUG"
+DEST = "$dl_apk"
+
+req = urllib.request.Request(f"https://api.github.com/repos/{REPO}/releases/latest", headers={"User-Agent": UA, "Accept-Encoding": "gzip"})
+try:
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        raw = resp.read()
+        if resp.headers.get("Content-Encoding", "").lower() == "gzip":
+            raw = gzip.decompress(raw)
+        rel = json.loads(raw.decode("utf-8"))
+except Exception as e:
+    print(f"[錯誤] 無法取得最新發行版資訊：{e}", file=sys.stderr)
+    sys.exit(1)
+
+apk_asset = next((a for a in rel.get("assets", []) if a.get("name") == "antigravity.apk"), None)
+if not apk_asset:
+    apk_asset = next((a for a in rel.get("assets", []) if a.get("name", "").endswith(".apk")), None)
+if not apk_asset:
+    print("[錯誤] 最新發行版中找不到 APK 檔案。", file=sys.stderr)
+    sys.exit(1)
+
+url = apk_asset["browser_download_url"]
+print(f"[*] 正在下載 {rel.get('tag_name', '')} ({apk_asset['name']})...")
+dl_req = urllib.request.Request(url, headers={"User-Agent": UA})
+with urllib.request.urlopen(dl_req, timeout=180) as r, open(DEST, "wb") as out:
+    while True:
+        buf = r.read(512 * 1024)
+        if not buf:
+            break
+        out.write(buf)
+print(f"[成功] 已下載至：{DEST}")
+PYEOF
+    cmd_apply "$dl_apk"
+}
+
 cmd_backup() {
     local dest="${1:-$BACKUP_ROOT/backup_$(date +%Y%m%d_%H%M%S).tar.gz}"
     echo "============================================================"
-    echo "  AGY SAFE BACKUP: Preserving Agent Brain, Skills & Packages"
+    echo "  AGY 安全備份：保留代理大腦、技能與已安裝套件"
     echo "============================================================"
-    echo "[*] Destination: $dest"
-    
+    echo "[*] 目標路徑：$dest"
+
     "$PYTHON_BIN" - << PYEOF
 import os, sys, json, tarfile, time, subprocess, shutil
 
@@ -56,12 +148,10 @@ backup_path = "$dest"
 backup_root = "$BACKUP_ROOT"
 os.makedirs(backup_root, exist_ok=True)
 
-print(f"[*] Scanning Home: {home}")
-print(f"[*] Scanning Prefix: {prefix}")
+print(f"[*] 掃描家目錄：{home}")
+print(f"[*] 掃描前綴目錄：{prefix}")
 
-# Collect user packages
 manifests = {}
-# 1. pkg / dpkg packages
 try:
     res = subprocess.run(["pkg", "installed"], capture_output=True, text=True)
     if res.returncode == 0:
@@ -69,7 +159,6 @@ try:
 except Exception:
     pass
 
-# 2. pip packages
 try:
     res = subprocess.run(["pip", "list", "--format=freeze"], capture_output=True, text=True)
     if res.returncode == 0:
@@ -77,7 +166,6 @@ try:
 except Exception:
     pass
 
-# 3. npm global packages
 try:
     res = subprocess.run(["npm", "list", "-g", "--depth=0", "--json"], capture_output=True, text=True)
     if res.returncode == 0:
@@ -101,28 +189,24 @@ meta = {
 with open(os.path.join(tmp_meta_dir, "metadata.json"), "w") as f:
     json.dump(meta, f, indent=2)
 
-print("[*] Packaging Agent State (.gemini, brain, skills, configs)...")
+print("[*] 正在打包代理狀態（.gemini、記憶、技能與設定檔）...")
 
 with tarfile.open(backup_path, "w:gz") as tar:
-    # 1. State: .gemini
     gemini_dir = os.path.join(home, ".gemini")
     if os.path.isdir(gemini_dir):
-        print("  + Adding ~/.gemini (conversations, brain, skills, rules, config)")
+        print("  + 加入 ~/.gemini（對話、記憶、技能、規則與設定）")
         tar.add(gemini_dir, arcname=".gemini")
-    
-    # 2. User shell configs
+
     for conf in [".bashrc", ".profile", ".gitconfig", ".bash_history"]:
         conf_path = os.path.join(home, conf)
         if os.path.isfile(conf_path):
-            print(f"  + Adding {conf}")
+            print(f"  + 加入 {conf}")
             tar.add(conf_path, arcname=conf)
 
-    # 3. Package and dependency manifests
     tar.add(tmp_meta_dir, arcname="backup_meta")
 
 shutil.rmtree(tmp_meta_dir, ignore_errors=True)
 
-# Update latest symlink
 latest = os.path.join(backup_root, "latest.tar.gz")
 try:
     if os.path.islink(latest) or os.path.isfile(latest):
@@ -132,21 +216,21 @@ except Exception:
     pass
 
 size_mb = os.path.getsize(backup_path) / (1024 * 1024)
-print(f"[SUCCESS] Backup created successfully: {backup_path} ({size_mb:.2f} MB)")
-print(f"[SUCCESS] Updated latest pointer: {latest}")
+print(f"[成功] 備份建立完成：{backup_path} ({size_mb:.2f} MB)")
+print(f"[成功] 已更新最新備份指標：{latest}")
 PYEOF
 }
 
 cmd_restore() {
     local src="${1:-$BACKUP_ROOT/latest.tar.gz}"
     if [ ! -f "$src" ]; then
-        echo "[ERROR] Backup archive not found: $src" >&2
+        echo "[錯誤] 找不到備份檔案：$src" >&2
         exit 1
     fi
     echo "============================================================"
-    echo "  AGY SAFE RESTORE: Restoring Agent State & Dependencies"
+    echo "  AGY 安全還原：恢復代理狀態與依賴套件"
     echo "============================================================"
-    echo "[*] Source: $src"
+    echo "[*] 來源檔案：$src"
 
     "$PYTHON_BIN" - << PYEOF
 import os, sys, json, tarfile, subprocess
@@ -155,24 +239,23 @@ home = os.environ.get("HOME", "")
 prefix = os.environ.get("PREFIX", "")
 backup_path = "$src"
 
-print(f"[*] Restoring to: {home}")
+print(f"[*] 正在還原至：{home}")
 
 with tarfile.open(backup_path, "r:gz") as tar:
     if hasattr(tarfile, 'data_filter'):
         tar.extractall(path=home, filter='data')
     else:
-        # Fallback safe extraction for older Python versions against Path Traversal
         resolved_home = os.path.realpath(home)
         safe_members = []
         for member in tar.getmembers():
             target_path = os.path.realpath(os.path.join(home, member.name))
             if not target_path.startswith(resolved_home + os.sep) and target_path != resolved_home:
-                print(f"[SECURITY WARNING] Skipping suspicious path: {member.name}")
+                print(f"[安全警告] 略過異常路徑：{member.name}")
                 continue
             safe_members.append(member)
         tar.extractall(path=home, members=safe_members)
 
-print("[OK] Agent state, brain, and configs restored.")
+print("[完成] 代理狀態、記憶與設定已還原。")
 
 meta_dir = os.path.join(home, "backup_meta")
 manifests_file = os.path.join(meta_dir, "manifests.json")
@@ -186,44 +269,41 @@ if os.path.isfile(manifests_file):
             parts = p.split()
             if parts and not parts[0].startswith("Listing"):
                 clean_pkgs.append(parts[0].split("/")[0])
-        
+
         if clean_pkgs:
-            print(f"[*] Found {len(clean_pkgs)} saved user packages.")
-            print("[*] Reinstalling missing user dependencies...")
+            print(f"[*] 發現 {len(clean_pkgs)} 個已記錄的使用者套件。")
+            print("[*] 正在重新安裝缺少的依賴套件...")
             subprocess.run(["pkg", "install"] + clean_pkgs)
     except Exception as e:
-        print(f"[WARN] Failed to auto-restore packages: {e}")
+        print(f"[警告] 自動還原套件失敗：{e}")
 
 if os.path.isdir(meta_dir):
     import shutil
     shutil.rmtree(meta_dir, ignore_errors=True)
 
-# Run agy-fix-paths to ensure shebangs match current prefix
-print("[*] Aligning paths and symlinks with agy-fix-paths...")
+print("[*] 正在透過 agy-fix-paths 校正路徑與符號連結...")
 subprocess.run(["agy-fix-paths"])
 
-print("[SUCCESS] All agent memory, skills, and dependencies fully restored!")
+print("[成功] 所有代理記憶、技能與依賴套件已完整還原！")
 PYEOF
 }
 
 cmd_apply() {
     local apk="$1"
     if [ ! -f "$apk" ]; then
-        echo "[ERROR] APK file not found: $apk" >&2
+        echo "[錯誤] 找不到 APK 檔案：$apk" >&2
         exit 1
     fi
     apk=$(realpath "$apk")
-    
+
     echo "============================================================"
-    echo "  AGY IN-PLACE SAFE UPGRADE"
+    echo "  AGY 安全原地升級"
     echo "============================================================"
-    
-    # 1. Create automatic safeguard backup before touching anything
-    echo ">>> Step 1/3: Creating pre-update safeguard backup..."
+
+    echo ">>> 步驟 1/3：建立更新前安全備份..."
     cmd_backup "$BACKUP_ROOT/pre_update_$(date +%Y%m%d_%H%M%S).tar.gz"
-    
-    # 2. Check if Shizuku (rish) is available and functional for automated install
-    echo -e "\n>>> Step 2/3: Installing updated APK: $apk"
+
+    echo -e "\n>>> 步驟 2/3：正在安裝新版 APK：$apk"
     local rish_ok=0
     if command -v rish >/dev/null 2>&1; then
         local rish_test
@@ -234,40 +314,40 @@ cmd_apply() {
     fi
 
     if [ "$rish_ok" -eq 1 ]; then
-        echo "[*] Shizuku is active! Performing silent in-place upgrade via pm install -r..."
+        echo "[*] 偵測到 Shizuku！正在透過 pm install -r 執行靜默升級..."
         if rish -c "pm install -r \"$apk\""; then
-            echo "[OK] APK installed successfully via Shizuku!"
+            echo "[完成] 已透過 Shizuku 成功安裝 APK！"
         else
-            echo "[WARN] Shizuku pm install returned non-zero code."
+            echo "[警告] Shizuku pm install 傳回非零狀態碼。"
         fi
     else
-        echo "[*] Shizuku is not available or server is not running."
-        echo "[*] Preparing safe installation for Android 7+ (avoiding FileUriExposedException)..."
+        echo "[*] Shizuku 未啟用或無法使用。"
+        echo "[*] 正在準備適用於 Android 7+ 的安全安裝路徑..."
 
         local shared_dir="/storage/emulated/0/Download"
         local shared_apk="$shared_dir/agy_update.apk"
         mkdir -p "$shared_dir"
         cp -f "$apk" "$shared_apk"
         chmod 644 "$shared_apk" 2>/dev/null || true
-        echo "[*] APK prepared at shared location: $shared_apk"
+        echo "[*] 已將 APK 複製至共用下載資料夾：$shared_apk"
 
         local opened=0
         if command -v termux-open >/dev/null 2>&1; then
-            echo "[*] Dispatching installation via termux-open (FileProvider)..."
+            echo "[*] 正在透過 termux-open 開啟系統安裝程式..."
             if termux-open --view --content-type "application/vnd.android.package-archive" "$shared_apk" 2>/dev/null; then
                 opened=1
             fi
         fi
 
         if [ "$opened" -eq 0 ] && command -v xdg-open >/dev/null 2>&1; then
-            echo "[*] Dispatching installation via xdg-open..."
+            echo "[*] 正在透過 xdg-open 開啟系統安裝程式..."
             if xdg-open "$shared_apk" 2>/dev/null; then
                 opened=1
             fi
         fi
 
         if [ "$opened" -eq 0 ] && command -v agy-system >/dev/null 2>&1; then
-            echo "[*] Dispatching installation via agy-system..."
+            echo "[*] 正在透過 agy-system 開啟系統安裝程式..."
             if agy-system open "$shared_apk" 2>/dev/null; then
                 opened=1
             fi
@@ -275,58 +355,58 @@ cmd_apply() {
 
         echo ""
         echo "============================================================"
-        echo "  MANUAL / SYSTEM INSTALL INSTRUCTION"
+        echo "  手動安裝說明"
         echo "============================================================"
-        echo "If the Package Installer didn't open automatically:"
-        echo "1. Open your Android File Manager (Files, Material Files, etc.)."
-        echo "2. Go to 'Downloads' folder."
-        echo "3. Tap on 'agy_update.apk' to install the update."
+        echo "若系統未自動彈出套件安裝程式："
+        echo "1. 開啟 Android 檔案管理員（如「檔案」、Material Files 等）。"
+        echo "2. 前往「下載 (Download)」資料夾。"
+        echo "3. 點擊「agy_update.apk」即可覆蓋安裝更新。"
         echo "============================================================"
     fi
 
-    echo -e "\n>>> Step 3/3: Upgrade completed!"
-    echo "All conversation histories, brain artifacts, and custom skills are preserved."
+    echo -e "\n>>> 步驟 3/3：升級流程完成！"
+    echo "所有對話紀錄、記憶資料與自訂技能均已完整保留。"
 }
 
 cmd_list() {
-    echo "Available Backups in $BACKUP_ROOT:"
+    echo "$BACKUP_ROOT 中的可用備份："
     echo "------------------------------------------------------------"
-    ls -lh "$BACKUP_ROOT"/*.tar.gz 2>/dev/null || echo "No backups found yet."
+    ls -lh "$BACKUP_ROOT"/*.tar.gz 2>/dev/null || echo "目前尚無任何備份檔案。"
     echo "------------------------------------------------------------"
 }
 
 cmd_status() {
     echo "============================================================"
-    echo "  AGY AGENT & ENVIRONMENT STATUS"
+    echo "  AGY 代理與環境狀態"
     echo "============================================================"
-    echo "App Root (HOME):    $HOME"
-    echo "Prefix (PREFIX):    $PREFIX"
-    
+    echo "應用程式根目錄 (HOME)：$HOME"
+    echo "執行環境前綴 (PREFIX)：$PREFIX"
+
     local gemini="$HOME/.gemini"
     local brain="$gemini/antigravity-app/brain"
     local skills="$gemini/antigravity-app/skills"
-    
+
     if [ -d "$brain" ]; then
         local conv_count
         conv_count=$(find "$brain" -mindepth 1 -maxdepth 1 -type d | wc -l)
         local brain_size
         brain_size=$(du -sh "$brain" 2>/dev/null | cut -f1)
-        echo "Conversations:      $conv_count active conversations ($brain_size)"
+        echo "對話紀錄：$conv_count 個活躍對話（$brain_size）"
     else
-        echo "Conversations:      0 (clean state)"
+        echo "對話紀錄：0（初始狀態）"
     fi
-    
+
     if [ -d "$skills" ]; then
         local skill_count
         skill_count=$(find "$skills" -mindepth 1 -maxdepth 1 -type d | wc -l)
-        echo "Custom Skills:      $skill_count installed"
+        echo "自訂技能：$skill_count 個已安裝"
     else
-        echo "Custom Skills:      0 installed"
+        echo "自訂技能：0 個已安裝"
     fi
 
     local pkg_count
     pkg_count=$(pkg installed 2>/dev/null | wc -l || echo "0")
-    echo "Installed Packages: $pkg_count packages"
+    echo "已安裝套件：$pkg_count 個套件"
     echo "============================================================"
 }
 
@@ -334,6 +414,12 @@ ACTION="${1:-help}"
 shift || true
 
 case "$ACTION" in
+    check-official)
+        cmd_check_official
+        ;;
+    official)
+        cmd_official
+        ;;
     backup)
         cmd_backup "$@"
         ;;
@@ -342,7 +428,7 @@ case "$ACTION" in
         ;;
     apply|install)
         if [ "$#" -lt 1 ]; then
-            echo "[ERROR] Missing APK path. Usage: agy-upgrade apply <path_to_apk>" >&2
+            echo "[錯誤] 缺少 APK 路徑。用法：agy-upgrade apply <APK 檔案路徑>" >&2
             exit 1
         fi
         cmd_apply "$1"
@@ -357,7 +443,7 @@ case "$ACTION" in
         usage
         ;;
     *)
-        echo "Unknown command: $ACTION" >&2
+        echo "未知指令：$ACTION" >&2
         usage
         exit 1
         ;;

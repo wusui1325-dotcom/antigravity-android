@@ -19,8 +19,8 @@ public final class CoreReadyProbe {
 
     private static final String TAG = "CoreReadyProbe";
     public static final long READY_TIMEOUT_MS = 60000;
-    /** Re-probe gap while the core boots. */
-    private static final long RETRY_SLEEP_MS = 60;
+    /** Re-probe gap while the core boots (fast loopback polling). */
+    private static final long RETRY_SLEEP_MS = 25;
     private static volatile byte[] expectedCertDigest;
 
     private CoreReadyProbe() {
@@ -34,8 +34,8 @@ public final class CoreReadyProbe {
             }
             URL url = new URL(CoreUrl.startUrl(port));
             connection = (HttpsURLConnection) url.openConnection();
-            connection.setConnectTimeout(800);
-            connection.setReadTimeout(800);
+            connection.setConnectTimeout(400);
+            connection.setReadTimeout(400);
             connection.setUseCaches(false);
             connection.setInstanceFollowRedirects(false);
             connection.setRequestMethod("GET");

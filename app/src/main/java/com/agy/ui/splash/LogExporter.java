@@ -101,10 +101,10 @@ public final class LogExporter {
             if (cm != null) {
                 ClipData clip = ClipData.newPlainText("Antigravity Logs", report);
                 cm.setPrimaryClip(clip);
-                Toast.makeText(context, "Logs copied to clipboard", Toast.LENGTH_SHORT).show();
+                Toast.makeText(context, "已將診斷日誌複製到剪貼簿", Toast.LENGTH_SHORT).show();
             }
         } catch (Exception e) {
-            Toast.makeText(context, "Failed to copy logs: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+            Toast.makeText(context, "複製日誌失敗：" + e.getMessage(), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -148,9 +148,9 @@ public final class LogExporter {
             }
 
             if (savedFile != null) {
-                Toast.makeText(context, "Logs saved to " + savedFile.getAbsolutePath(), Toast.LENGTH_LONG).show();
+                Toast.makeText(context, "日誌已儲存至 " + savedFile.getAbsolutePath(), Toast.LENGTH_LONG).show();
             } else {
-                Toast.makeText(context, "Could not write logs to Downloads", Toast.LENGTH_SHORT).show();
+                Toast.makeText(context, "無法將日誌寫入「下載」資料夾", Toast.LENGTH_SHORT).show();
             }
 
             Intent sendIntent = new Intent(Intent.ACTION_SEND);
@@ -160,11 +160,11 @@ public final class LogExporter {
                 sendIntent.putExtra(Intent.EXTRA_TEXT, report);
             }
             sendIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            Intent chooser = Intent.createChooser(sendIntent, "Share logs");
+            Intent chooser = Intent.createChooser(sendIntent, "分享診斷日誌");
             chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             context.startActivity(chooser);
         } catch (Exception e) {
-            Toast.makeText(context, "Failed to export logs: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+            Toast.makeText(context, "匯出日誌失敗：" + e.getMessage(), Toast.LENGTH_SHORT).show();
         }
     }
 }

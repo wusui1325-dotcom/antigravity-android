@@ -70,13 +70,17 @@ def apply(data: bytearray, verify: bool = False, dry_run: bool = False, allow_mi
         elif status == "already":
             info["already_sites"].append(hex(start + rel_off))
         else:
-            ok = False
+            if not allow_missing:
+                ok = False
 
     if verify:
         v_ok = ok and (len(info["already_sites"]) >= 1)
         info["status"] = "verified" if v_ok else "unverified"
         return v_ok, info
 
+    if len(info["patched_sites"]) == 0 and len(info["already_sites"]) == 0:
+        info["status"] = "skipped_missing" if allow_missing else "missing_signature"
+        return allow_missing, info
     if dry_run:
         info["status"] = "dry_run" if len(info["patched_sites"]) > 0 else "already_patched"
     else:

@@ -95,7 +95,7 @@ public final class CoreProcessSupervisor {
                     // Ready timeout / launch death is fatal: no blind auto-restart.
                     if (CoreRuntimeState.lastError == null) {
                         CoreRuntimeState.lastError =
-                                "core did not become ready within " + CoreReadyProbe.READY_TIMEOUT_MS + "ms";
+                                "核心服務未能在 " + (CoreReadyProbe.READY_TIMEOUT_MS / 1000) + " 秒內就緒";
                         CoreLogWriter.writeLine(log, CoreRuntimeState.lastError);
                     }
                     destroy(proc);
@@ -121,8 +121,8 @@ public final class CoreProcessSupervisor {
                 String tail = getLastLinesFromLog(appContext.getFilesDir(), 15);
                 if (attempt > CoreRestartPolicy.MAX_RESTARTS) {
                     CoreRuntimeState.restarting = false;
-                    CoreRuntimeState.lastError = "core crashed " + CoreRestartPolicy.MAX_RESTARTS
-                            + " times; giving up (last exit code " + code + ")"
+                    CoreRuntimeState.lastError = "核心服務已連續崩潰 " + CoreRestartPolicy.MAX_RESTARTS
+                            + " 次，已停止自動重啟（結束碼 " + code + "）"
                             + (tail.isEmpty() ? "" : "\n--- core.log tail ---\n" + tail);
                     CoreLogWriter.writeLine(log, CoreRuntimeState.lastError);
                     com.agy.log.CrashRecorder.recordCrash(appContext, code, System.currentTimeMillis() - readyAt, CoreRuntimeState.lastError, logBuffer);
@@ -130,9 +130,9 @@ public final class CoreProcessSupervisor {
                 }
                 long delay = CoreRestartPolicy.delayFor(attempt);
                 CoreRuntimeState.restarting = true;
-                CoreRuntimeState.lastError = "core exited unexpectedly (code " + code
-                        + "); restarting in " + (delay / 1000) + "s (attempt "
-                        + attempt + "/" + CoreRestartPolicy.MAX_RESTARTS + ")"
+                CoreRuntimeState.lastError = "核心服務意外結束（結束碼 " + code
+                        + "），將於 " + (delay / 1000) + " 秒後重新啟動（第 "
+                        + attempt + "/" + CoreRestartPolicy.MAX_RESTARTS + " 次）"
                         + (tail.isEmpty() ? "" : "\n--- core.log tail ---\n" + tail);
                 Log.w(TAG, CoreRuntimeState.lastError);
                 CoreLogWriter.writeLine(log, CoreRuntimeState.lastError);
@@ -167,7 +167,7 @@ public final class CoreProcessSupervisor {
                 int code = ProcessUtils.exitCode(proc);
                 ProcessUtils.sleep(200);
                 String lastLogs = getLastLinesFromLog(appContext.getFilesDir(), 10);
-                CoreRuntimeState.lastError = "core process exited before it became ready (exit code " + code + ")"
+                CoreRuntimeState.lastError = "核心服務在就緒前即已結束（結束碼 " + code + "）"
                         + (lastLogs.isEmpty() ? "" : "\n--- core.log tail ---\n" + lastLogs);
                 CoreLogWriter.writeLine(log, CoreRuntimeState.lastError);
                 return false;

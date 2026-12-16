@@ -49,6 +49,12 @@ src/patches/theme_sync/notify.js
 src/patches/theme_sync/install.js
 src/patches/theme_sync/public-api.js
 
+bundle iife patches/enter_newline.js
+src/patches/enter_newline/install.js
+
+bundle iife patches/zh_hant_i18n.js
+src/patches/zh_hant_i18n/install.js
+
 bundle iife patches/startup_ready.js
 src/patches/startup_ready/signal.js
 src/patches/startup_ready/error-capture.js

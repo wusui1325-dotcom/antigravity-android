@@ -125,7 +125,7 @@ public class MainActivity extends Activity
         }
         if (!appLoaded && CoreRuntimeState.serverUrl == null && !splash.isFatalShown()
                 && System.currentTimeMillis() > splashDeadline) {
-            splash.showFatalError("core did not start within " + (SPLASH_TIMEOUT_MS / 1000) + "s");
+            splash.showFatalError("核心服務未能在 " + (SPLASH_TIMEOUT_MS / 1000) + " 秒內啟動");
         }
     }
 
@@ -171,7 +171,7 @@ public class MainActivity extends Activity
         try {
             CoreServiceLauncher.start(this);
         } catch (Exception e) {
-            showFatalError("cannot start core service: "
+            showFatalError("無法啟動核心服務："
                     + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
         }
     }
@@ -368,7 +368,7 @@ public class MainActivity extends Activity
             try {
                 Intent defaultIntent = fileChooserParams.createIntent();
                 if (defaultIntent != null) {
-                    chooserIntent = Intent.createChooser(defaultIntent, "Select Media / Files");
+                    chooserIntent = Intent.createChooser(defaultIntent, "選擇媒體或檔案");
                 }
             } catch (Throwable t) {
                 Log.w(TAG, "fileChooserParams.createIntent failed: " + t.getMessage());
@@ -397,7 +397,7 @@ public class MainActivity extends Activity
                     contentIntent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 }
             }
-            chooserIntent = Intent.createChooser(contentIntent, "Select Media / Files");
+            chooserIntent = Intent.createChooser(contentIntent, "選擇媒體或檔案");
         }
 
         try {

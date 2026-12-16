@@ -1,75 +1,131 @@
 /* global sampleRate, registerProcessor, AudioWorkletProcessor */
+// Keep resampler logic in sync with createMicWorkletKernel in
+// src/hooks/voiceAudio.ts.
 const TARGET_SAMPLE_RATE = 16000;
+const CHUNK_SAMPLES = 640;
 
 /** @suppress {missingProperties} */
 class AudioStreamingProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
-    this.buffer = [];
-    this.sampleCount = 0;
+    this.out = new Int16Array(CHUNK_SAMPLES);
+    this.outLen = 0;
+    this.acc = 0;
+    this.n = 0;
+    this.phase = 0;
+    this.prev = 0;
+    this.hasPrev = false;
     this.stopped = false;
-    this.downsampleRatio = globalThis.sampleRate / TARGET_SAMPLE_RATE;
-    this.chunkSizeInSamples = Math.round(globalThis.sampleRate * 0.04);
+    this.mixBuf = null;
 
     this.port.onmessage = (event) => {
       if (event.data === 'stop') {
         this.stopped = true;
-        if (this.buffer.length > 0) {
-          const pcm = this.processBuffer();
-          if (pcm.length > 0) {
-            this.port.postMessage(pcm.buffer, [pcm.buffer]);
-          }
+        if (this.outLen > 0) {
+          const rem = this.out.slice(0, this.outLen);
+          this.outLen = 0;
+          this.port.postMessage(rem.buffer, [rem.buffer]);
         }
         this.port.postMessage('done');
       }
     };
   }
 
-  process(inputs, outputs, parameters) {
-    if (this.stopped) return false;
-
-    const input = inputs[0]?.[0];
-    if (!input || input.length === 0) return true;
-
-    this.buffer.push(new Float32Array(input));
-    this.sampleCount += input.length;
-
-    if (this.sampleCount >= this.chunkSizeInSamples) {
-      const pcm = this.processBuffer();
-      if (pcm.length > 0) {
-        this.port.postMessage(pcm.buffer, [pcm.buffer]);
-      }
-      this.buffer = [];
-      this.sampleCount = 0;
+  /** @param {number} s */
+  emit(s) {
+    const c = Math.max(-1, Math.min(1, s));
+    this.out[this.outLen++] = Math.round(c < 0 ? c * 0x8000 : c * 0x7fff);
+    if (this.outLen >= CHUNK_SAMPLES) {
+      const buf = this.out.buffer;
+      this.out = new Int16Array(CHUNK_SAMPLES);
+      this.outLen = 0;
+      this.port.postMessage(buf, [buf]);
     }
-
-    return true;
   }
 
-  processBuffer() {
-    const totalSamples = this.buffer.reduce((sum, b) => sum + b.length, 0);
-    const flat = new Float32Array(totalSamples);
-    let offset = 0;
-    for (const buf of this.buffer) {
-      flat.set(buf, offset);
-      offset += buf.length;
+  /**
+   * @param {!Array<!Array<!Float32Array>>} inputs
+   * @return {boolean}
+   */
+  process(inputs) {
+    if (this.stopped) return false;
+    const channels = inputs && inputs[0];
+    if (!channels || channels.length === 0) return true;
+    let ch = channels[0];
+    if (channels.length > 1) {
+      let len = 0;
+      let count = 0;
+      for (let c = 0; c < channels.length; c++) {
+        const cur = channels[c];
+        if (cur && cur.length > 0) {
+          len = len === 0 ? cur.length : Math.min(len, cur.length);
+          count++;
+        }
+      }
+      if (count === 0 || len === 0) return true;
+      if (count > 1) {
+        if (!this.mixBuf || this.mixBuf.length !== len) {
+          this.mixBuf = new Float32Array(len);
+        } else {
+          this.mixBuf.fill(0);
+        }
+        for (let c = 0; c < channels.length; c++) {
+          const cur = channels[c];
+          if (cur && cur.length >= len) {
+            for (let i = 0; i < len; i++) this.mixBuf[i] += cur[i];
+          }
+        }
+        for (let i = 0; i < len; i++) this.mixBuf[i] /= count;
+        ch = this.mixBuf;
+      } else {
+        for (let c = 0; c < channels.length; c++) {
+          if (channels[c] && channels[c].length > 0) {
+            ch = channels[c];
+            break;
+          }
+        }
+      }
     }
+    if (!ch || ch.length === 0) return true;
 
-    const downsampledLength = Math.floor(flat.length / this.downsampleRatio);
-    const result = new Int16Array(downsampledLength);
-
-    for (let i = 0; i < downsampledLength; i++) {
-      const srcIndex = i * this.downsampleRatio;
-      const srcFloor = Math.floor(srcIndex);
-      const srcCeil = Math.min(srcFloor + 1, flat.length - 1);
-      const fraction = srcIndex - srcFloor;
-      const interpolated = flat[srcFloor] * (1 - fraction) + flat[srcCeil] * fraction;
-      const clamped = Math.max(-1, Math.min(1, interpolated));
-      result[i] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7FFF;
+    const sr =
+        globalThis.sampleRate > 0 ? globalThis.sampleRate : TARGET_SAMPLE_RATE;
+    if (sr === TARGET_SAMPLE_RATE) {
+      for (let i = 0; i < ch.length; i++) this.emit(ch[i]);
+    } else if (sr > TARGET_SAMPLE_RATE) {
+      for (let i = 0; i < ch.length; i++) {
+        this.acc += ch[i];
+        this.n++;
+        this.phase += TARGET_SAMPLE_RATE;
+        if (this.phase >= sr) {
+          this.phase -= sr;
+          this.emit(this.acc / this.n);
+          this.acc = 0;
+          this.n = 0;
+        }
+      }
+    } else {
+      for (let i = 0; i < ch.length; i++) {
+        const s = ch[i];
+        if (!this.hasPrev) {
+          this.prev = s;
+          this.hasPrev = true;
+        }
+        while (this.phase < TARGET_SAMPLE_RATE) {
+          this.emit(
+              this.prev + (s - this.prev) * (this.phase / TARGET_SAMPLE_RATE),
+          );
+          this.phase += sr;
+        }
+        this.phase -= TARGET_SAMPLE_RATE;
+        this.prev = s;
+      }
     }
-
-    return result;
+    return true;
   }
 }
 
-globalThis['registerProcessor']('audio-streaming-processor', AudioStreamingProcessor);
+globalThis['registerProcessor'](
+    'audio-streaming-processor',
+    AudioStreamingProcessor,
+);

@@ -1,20 +1,23 @@
 /**
- * core/fetch-rewrite.js - file:// WebView -> core origin fetch rewrite.
+ * core/fetch-rewrite.js - file:// WebView -> core origin fetch rewrite,
+ * plus static i18n catalog path normalization (/generated/i18n/ -> /i18n/).
  *
- * The WebView loads from file:///android_asset/web/, so main.js builds its
- * transport from window.location.origin ("file://") and the Connect/grpc-web
- * transport then fetches e.g.
- *   file://exa.language_server_pb.languageserverservice/Method
- * which the WebView rejects: URL scheme "file" is not supported.
- *
- * Rewrite file:// or relative ConnectRPC URLs onto the core origin, preserving
- * method/headers/body and attaching the CSRF token. Idempotent and a no-op for
- * non-RPC / already-absolute http(s) URLs.
- *
- * The original periodic HEAD ping is not ported (it referenced an undefined
- * helper; see docs/DEADCODE.md).
+ * The WebView loads from http://127.0.0.1:<port>/ or file:///android_asset/web/.
+ * 1) Connect/grpc-web RPC calls on file:// or relative paths are rewritten onto
+ *    the core origin with the CSRF token attached.
+ * 2) Official main.js is served from ./generated/main.js and resolves i18n JSON
+ *    catalogs relative to its own script directory (./generated/i18n/<locale>.json).
+ *    Rewriting /generated/i18n/ -> /i18n/ ensures zh-TW.json always loads cleanly.
  */
 var RPC_MARKERS = ['exa.language_server_pb.', 'exa.host_bridge_pb.', '/exa.'];
+
+function normalizeI18nUrl(url) {
+  if (typeof url !== 'string') return null;
+  if (url.indexOf('/generated/i18n/') !== -1) {
+    return url.replace('/generated/i18n/', '/i18n/');
+  }
+  return null;
+}
 
 // RPC path (no leading slash) when `url` is a file:// or relative ConnectRPC
 // URL; null for anything else (http(s), blob, data, static assets).
@@ -50,8 +53,12 @@ function installFetchRewrite() {
 
   global.fetch = function (resource, init) {
     try {
-      // Request object: rebuild against the core origin, keep method/body.
+      // Request object: normalize /generated/i18n/ or rebuild RPC against core origin.
       if (resource && typeof resource === 'object' && typeof resource.url === 'string') {
+        var i18nReqUrl = normalizeI18nUrl(resource.url);
+        if (i18nReqUrl) {
+          return origFetch(i18nReqUrl, init);
+        }
         var rpath = rpcPathFrom(resource.url);
         if (rpath) {
           try {
@@ -87,8 +94,12 @@ function installFetchRewrite() {
         return origFetch(resource, init);
       }
 
-      // String URL: the Connect/grpc-web transport's common path.
+      // String URL: normalize /generated/i18n/ or rewrite Connect/grpc-web RPC.
       if (typeof resource === 'string') {
+        var i18nUrl = normalizeI18nUrl(resource);
+        if (i18nUrl) {
+          return origFetch(i18nUrl, init);
+        }
         var path = rpcPathFrom(resource);
         if (path) {
           var url = appendCsrfQuery(coreBase() + '/' + path);
