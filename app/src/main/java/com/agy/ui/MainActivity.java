@@ -282,6 +282,10 @@ public class MainActivity extends Activity
         if (webViewHost != null) {
             AppLifecycle.pause(webViewHost.getWebView());
         }
+        try {
+            android.webkit.CookieManager.getInstance().flush();
+        } catch (Exception ignored) {
+        }
         super.onPause();
     }
 

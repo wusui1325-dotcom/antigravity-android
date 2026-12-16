@@ -218,12 +218,24 @@ public final class CoreProcessSupervisor {
     private static void destroy(Process proc) {
         if (proc != null) {
             try {
+                // Send SIGTERM first and wait up to 4s so language_server flushes
+                // conversations, trajectories, and state files cleanly to disk.
                 proc.destroy();
+                if (!proc.waitFor(4000, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                    Log.w(TAG, "core did not exit within 4s after SIGTERM; forcing SIGKILL");
+                    proc.destroyForcibly();
+                }
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                try {
+                    proc.destroyForcibly();
+                } catch (Exception ignored) {
+                }
             } catch (Exception ignored) {
-            }
-            try {
-                proc.destroyForcibly();
-            } catch (Exception ignored) {
+                try {
+                    proc.destroyForcibly();
+                } catch (Exception ignored2) {
+                }
             }
         }
         CoreLauncher.killOrphanCoreProcesses();

@@ -314,7 +314,7 @@ def cmd_apply(force=False, bump_app_version=False):
             [
                 sys.executable,
                 os.path.join(root, "modules", "patches", "pipeline.py"),
-                "--input", bin_path,
+                bin_path,
                 "--dry-run", "--skip-gates", "--allow-missing",
             ],
             cwd=root,

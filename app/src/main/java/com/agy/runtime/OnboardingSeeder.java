@@ -26,6 +26,13 @@ public final class OnboardingSeeder {
                 Log.w(TAG, "cannot create " + appData);
                 return;
             }
+            // Pre-create persistent conversation and brain directories (non-destructive).
+            for (String sub : new String[]{"conversations", "brain"}) {
+                File dir = new File(appData, sub);
+                if (!dir.exists() && !dir.mkdirs()) {
+                    Log.w(TAG, "cannot create " + dir);
+                }
+            }
             seedStateFile(appContext, "jetski_state.pbtxt", new File(appData, "jetski_state.pbtxt"));
             seedStateFile(appContext, "antigravity_state.pbtxt",
                     new File(appData, "antigravity_state.pbtxt"));
