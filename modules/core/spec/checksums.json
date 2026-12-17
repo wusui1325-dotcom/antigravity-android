@@ -1,12 +1,12 @@
 {
   "archive": {
     "filename": "language_server.tar.gz",
-    "sha256": "17da7b5d3eccf31090bd5bb0ee81b93e72ea25354831a064f7cf372ab7af0849"
+    "sha256": "d1c34ce82ddf3ddc4ae105ebf8a0e6f654af46366ca999280a00e8c2e8caf4e8"
   },
   "binary": {
     "filename": "language_server",
-    "sha256": "7cb1df0304d1ba08aaeb92879b63fcdff5fe7a74f37fd3a45e714beda660bd17",
+    "sha256": "ea1c48287b77a0e6799c6888060725f6d5aa3d7776dc2633b9717111a4618141",
     "size": 251745256
   },
-  "official_download_url": "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.41.1-6030960702128128/linux-arm/Antigravity.tar.gz"
+  "official_download_url": "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.41.2-6477684595884032/linux-arm/Antigravity.tar.gz"
 }
