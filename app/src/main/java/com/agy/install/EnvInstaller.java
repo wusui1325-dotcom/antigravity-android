@@ -92,6 +92,7 @@ public final class EnvInstaller {
                     manifest.bootstrapSha256, manifest.bootstrapSymlinkCount);
             OverlayCopier.overlay(assets, EnvPaths.ASSET_OVERLAY, stage);
             PkgInstaller.install(assets, stage, targetPrefix);
+            EnvCompatRepair.ensureOpenSsl4Libs(context, assets, stage, manifest, false);
             prepareTree(assets, stage, targetPrefix);
             writeMarker(stage, manifest, manifest.bootstrapSha256,
                     manifest.bootstrapSha256, false, targetPrefix);
@@ -160,6 +161,10 @@ public final class EnvInstaller {
         if (overlayChanged) {
             OverlayCopier.overlay(assets, EnvPaths.ASSET_OVERLAY, prefix);
         }
+        File certPem = new File(prefix, "etc/tls/cert.pem");
+        if (!certPem.isFile() || certPem.length() == 0) {
+            OverlayCopier.copyFile(assets, EnvPaths.ASSET_OVERLAY + "/etc/tls/cert.pem", certPem);
+        }
         if (pkgChanged) {
             PkgInstaller.install(assets, prefix, targetPrefix);
         }
@@ -180,6 +185,7 @@ public final class EnvInstaller {
         }
         BusInstaller.install(assets, prefix);
         TermuxHooksRemover.remove(prefix);
+        EnvCompatRepair.ensureOpenSsl4AndCoreutils(context, assets, prefix, bootstrapAsset, manifest);
         validateTree(prefix, 0);
         writeMarker(prefix, manifest, appliedBootstrap,
                 manifest.bootstrapSha256, bootstrapPending, targetPrefix);

@@ -19,6 +19,7 @@ public final class EnvPaths {
 
     public static final String ASSET_BOOTSTRAP = "env/bootstrap/bootstrap.tar.gz";
     public static final String ASSET_BOOTSTRAP_PLAIN = "env/bootstrap/bootstrap.tar";
+    public static final String ASSET_OPENSSL4_COMPAT = "env/compat/openssl4-libs.tar.gz";
     public static final String ASSET_MANIFEST = "env/manifest.json";
     public static final String ASSET_OVERLAY = "env/overlay";
     public static final String ASSET_PKG = "env/pkg";

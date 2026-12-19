@@ -53,9 +53,10 @@ def read_seed_packages(root: Path) -> list[str]:
 
 def make_manifest(root: Path) -> dict:
     bootstrap = root / "bootstrap" / "bootstrap.tar.gz"
+    compat_openssl4 = root / "compat" / "openssl4-libs.tar.gz"
     overlay = root / "overlay"
     pkg = root / "pkg"
-    for required in (bootstrap, overlay, pkg):
+    for required in (bootstrap, compat_openssl4, overlay, pkg):
         if not required.exists():
             raise FileNotFoundError(f"required env bundle input is missing: {required}")
 
@@ -66,6 +67,7 @@ def make_manifest(root: Path) -> dict:
         "schema": SCHEMA,
         "bootstrapSha256": sha256_file(bootstrap),
         "bootstrapSymlinkCount": symlink_count,
+        "openssl4CompatSha256": sha256_file(compat_openssl4),
         "overlaySha256": tree_digest(overlay),
         "pkgSha256": tree_digest(pkg),
         "seedPackages": read_seed_packages(root),

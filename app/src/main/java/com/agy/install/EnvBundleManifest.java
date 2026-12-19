@@ -25,16 +25,19 @@ public final class EnvBundleManifest {
 
     public final String bundleId;
     public final String bootstrapSha256;
+    public final String openssl4CompatSha256;
     public final String overlaySha256;
     public final String pkgSha256;
     public final int bootstrapSymlinkCount;
     public final List<String> seedPackages;
 
     private EnvBundleManifest(String bundleId, String bootstrapSha256,
-                              String overlaySha256, String pkgSha256,
-                              int bootstrapSymlinkCount, List<String> seedPackages) {
+                              String openssl4CompatSha256, String overlaySha256,
+                              String pkgSha256, int bootstrapSymlinkCount,
+                              List<String> seedPackages) {
         this.bundleId = bundleId;
         this.bootstrapSha256 = bootstrapSha256;
+        this.openssl4CompatSha256 = openssl4CompatSha256;
         this.overlaySha256 = overlaySha256;
         this.pkgSha256 = pkgSha256;
         this.bootstrapSymlinkCount = bootstrapSymlinkCount;
@@ -50,6 +53,8 @@ public final class EnvBundleManifest {
             }
             String bundleId = requireSha256(json.getString("bundleId"), "bundleId");
             String bootstrapSha = requireSha256(json.getString("bootstrapSha256"), "bootstrapSha256");
+            String openssl4CompatSha = requireSha256(
+                    json.getString("openssl4CompatSha256"), "openssl4CompatSha256");
             String overlaySha = requireSha256(json.getString("overlaySha256"), "overlaySha256");
             String pkgSha = requireSha256(json.getString("pkgSha256"), "pkgSha256");
             int symlinks = json.getInt("bootstrapSymlinkCount");
@@ -67,8 +72,8 @@ public final class EnvBundleManifest {
                     packages.add(name);
                 }
             }
-            return new EnvBundleManifest(bundleId, bootstrapSha, overlaySha,
-                    pkgSha, symlinks, packages);
+            return new EnvBundleManifest(bundleId, bootstrapSha, openssl4CompatSha,
+                    overlaySha, pkgSha, symlinks, packages);
         } catch (IOException e) {
             throw new IllegalStateException("required asset missing: " + EnvPaths.ASSET_MANIFEST, e);
         } catch (org.json.JSONException e) {

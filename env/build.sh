@@ -28,6 +28,7 @@ pack_assets() {
     cp -a "$ENV_DIR/pkg"     "$ASSETS/env/pkg"
     cp -a "$ENV_DIR/overlay" "$ASSETS/env/overlay"
     cp -f "$ENV_DIR/bootstrap/bootstrap.tar.gz" "$ASSETS/env/bootstrap/"
+    [ -d "$ENV_DIR/compat" ] && cp -a "$ENV_DIR/compat" "$ASSETS/env/compat" || true
     [ -f "$ENV_DIR/seed-packages.txt" ] && cp -f "$ENV_DIR/seed-packages.txt" "$ASSETS/env/seed-packages.txt" || true
     python3 "$ENV_DIR/scripts/make_manifest.py" "$ASSETS/env"
     log "assets -> $ASSETS"

@@ -10,8 +10,8 @@ fail=0
 ok()  { printf 'PASS  %s\n' "$1"; }
 bad() { printf 'FAIL  %s\n' "$1"; fail=$((fail + 1)); }
 
-# 1. pkg/ and overlay/ copied byte-for-byte
-for src in pkg overlay; do
+# 1. pkg/, overlay/, and compat/ copied byte-for-byte
+for src in pkg overlay compat; do
     n=0; bad_n=0
     while IFS= read -r -d '' f; do
         n=$((n + 1))

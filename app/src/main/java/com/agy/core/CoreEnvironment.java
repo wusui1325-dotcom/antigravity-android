@@ -31,6 +31,8 @@ public final class CoreEnvironment {
                 + " projectsDir=" + rm.getProjectsDir().getAbsolutePath()
                 + " TMPDIR=" + ctx.getCacheDir().getAbsolutePath());
         env.put("SSL_CERT_FILE", rm.getCertFile().getAbsolutePath());
+        env.put("CURL_CA_BUNDLE", rm.getCertFile().getAbsolutePath());
+        env.put("GIT_SSL_CAINFO", rm.getCertFile().getAbsolutePath());
         String inheritedPath = env.get("PATH");
         env.put("PATH", bin.getAbsolutePath()
                 + (inheritedPath == null || inheritedPath.isEmpty() ? "" : ":" + inheritedPath));

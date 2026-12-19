@@ -47,13 +47,11 @@ cmd_update() {
 }
 
 # ---------------------------------------------------------------- install
-install_one() {
-    local name="$1" idx="${2:-1}" entry base line ver arch fn sha sz url cache
+fetch_one() {
+    local name="$1" idx="${2:-1}" entry base line fn sz sha url cache
     entry="$(index_lookup "$name")"
     [ -n "$entry" ] || die "unknown package: $name"
     base="${entry%%	*}"; line="${entry#*	}"
-    ver="$(printf '%s' "$line" | cut -f2)"
-    arch="$(printf '%s' "$line" | cut -f3)"
     fn="$(printf '%s' "$line" | cut -f9)"
     sz="$(printf '%s' "$line" | cut -f10)"
     sha="$(printf '%s' "$line" | cut -f11)"
@@ -61,11 +59,30 @@ install_one() {
     url="$(cat "$PKG_INDEX/$base.url")/$fn"
     cache="$PKG_CACHE/$(basename "$fn")"
     fetch "$url" "$sha" "$cache" "$sz" "$idx"
+}
+
+unpack_one() {
+    local name="$1" entry line ver arch fn cache cur_ver=""
+    entry="$(index_lookup "$name")"
+    [ -n "$entry" ] || die "unknown package: $name"
+    line="${entry#*	}"
+    ver="$(printf '%s' "$line" | cut -f2)"
+    arch="$(printf '%s' "$line" | cut -f3)"
+    fn="$(printf '%s' "$line" | cut -f9)"
+    [ -n "$fn" ] || die "$name: no Filename in index"
+    cache="$PKG_CACHE/$(basename "$fn")"
+    [ -f "$cache" ] || die "$name: missing cached archive $cache"
     local cver; cver="$(deb_field "$cache" Version)"
     [ -n "$cver" ] && ver="$cver"
-    printf 'Selecting previously unselected package %s.\n' "$name"
-    printf 'Preparing to unpack .../%s ...\n' "$(basename "$fn")"
-    printf 'Unpacking %s (%s) ...\n' "$name" "$ver"
+    if db_exists "$name"; then
+        cur_ver="$(db_get "$name" version)"
+        printf 'Preparing to unpack .../%s ...\n' "$(basename "$fn")"
+        printf 'Unpacking %s (%s) over (%s) ...\n' "$name" "$ver" "${cur_ver:-unknown}"
+    else
+        printf 'Selecting previously unselected package %s.\n' "$name"
+        printf 'Preparing to unpack .../%s ...\n' "$(basename "$fn")"
+        printf 'Unpacking %s (%s) ...\n' "$name" "$ver"
+    fi
     deb_extract_data "$cache" "$PREFIX" "${PKG_DEB_STRIP:-6}" || die "$name: extract failed"
     local pkg_files
     pkg_files="$(deb_files "$cache")"
@@ -88,6 +105,7 @@ install_one() {
                     bname="${p#bin/}"
                     case "$bname" in
                         */*|"") continue ;;
+                        rish|xdg-open|open|open_helper|sensible-browser|x-www-browser|gnome-open|google-chrome|chrome|chromium) continue ;;
                     esac
                     bin_file="$PREFIX/bin/$bname"
                     [ -f "$bin_file" ] || [ -L "$bin_file" ] || continue
@@ -105,6 +123,12 @@ export LD_LIBRARY_PATH="\$PREFIX/lib"
 export PATH="\$PREFIX/bin:/system/bin"
 export OPENSSL_CONF="\$PREFIX/etc/tls/openssl.cnf"
 export SSL_CERT_FILE="\$PREFIX/etc/tls/cert.pem"
+export CURL_CA_BUNDLE="\$PREFIX/etc/tls/cert.pem"
+export GIT_SSL_CAINFO="\$PREFIX/etc/tls/cert.pem"
+export GIT_CONFIG_NOSYSTEM=1
+export GIT_ATTR_NOSYSTEM=1
+export GIT_TEMPLATE_DIR="\$PREFIX/share/git-core/templates"
+export GIT_EXEC_PATH="\$PREFIX/libexec/git-core"
 exec "\$PREFIX/bin/$bname" "\$@"
 EOF
                         chmod 755 "$runtime_bin/$bname" 2>/dev/null || true
@@ -114,6 +138,70 @@ EOF
         done <<< "$pkg_files"
     fi
     printf 'Setting up %s (%s) ...\n' "$name" "$ver"
+}
+
+install_one() {
+    local name="$1" idx="${2:-1}"
+    fetch_one "$name" "$idx"
+    unpack_one "$name"
+}
+
+apply_plan() {
+    local order="$1" new_pkgs=() upg_pkgs=() total_bytes=0 n entry line sz
+    while IFS= read -r n; do
+        [ -n "$n" ] || continue
+        if db_exists "$n"; then
+            upg_pkgs+=("$n")
+        else
+            new_pkgs+=("$n")
+        fi
+        entry="$(index_lookup "$n")"
+        if [ -n "$entry" ]; then
+            line="${entry#*	}"
+            sz="$(printf '%s' "$line" | cut -f10)"
+            [ -n "$sz" ] && total_bytes=$((total_bytes + sz))
+        fi
+    done <<EOF
+$order
+EOF
+
+    if [ "${#new_pkgs[@]}" -eq 0 ] && [ "${#upg_pkgs[@]}" -eq 0 ]; then
+        printf '0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\n'
+        return 0
+    fi
+
+    if [ "${#new_pkgs[@]}" -gt 0 ]; then
+        printf 'The following NEW packages will be installed:\n'
+        printf '  %s\n' "${new_pkgs[*]}"
+    fi
+    if [ "${#upg_pkgs[@]}" -gt 0 ]; then
+        printf 'The following packages will be upgraded:\n'
+        printf '  %s\n' "${upg_pkgs[*]}"
+    fi
+    if [ "$total_bytes" -gt 0 ]; then
+        printf 'Need to get %s of archives.\n' "$(human_size "$total_bytes")"
+    fi
+
+    # Phase 1: Download and verify every archive before modifying $PREFIX.
+    local fetch_idx=0
+    while IFS= read -r n; do
+        [ -n "$n" ] || continue
+        fetch_idx=$((fetch_idx + 1))
+        fetch_one "$n" "$fetch_idx"
+    done <<EOF
+$order
+EOF
+
+    # Phase 2: Unpack strictly in dependency/Pre-Depends order without network calls.
+    while IFS= read -r n; do
+        [ -n "$n" ] || continue
+        unpack_one "$n"
+    done <<EOF
+$order
+EOF
+
+    printf '%d upgraded, %d newly installed, 0 to remove and 0 not upgraded.\n' \
+        "${#upg_pkgs[@]}" "${#new_pkgs[@]}"
 }
 
 cmd_install() {
@@ -137,19 +225,34 @@ cmd_install() {
     printf 'Reading package lists... Done\n'
     printf 'Building dependency tree... Done\n'
 
-    local to_install=() already_installed=()
+    local to_install=() already_installed=() name entry line pname repo_ver cur_ver
     for name in "${pkgs[@]}"; do
-        if db_exists "$name"; then
-            already_installed+=("$name")
+        entry="$(index_lookup "$name")"
+        [ -n "$entry" ] || entry="$(index_provider "$name")"
+        if [ -z "$entry" ]; then
+            if db_exists "$name"; then
+                already_installed+=("$name")
+                continue
+            fi
+            die "E: Unable to locate package $name"
+        fi
+        line="${entry#*	}"
+        pname="$(printf '%s' "$line" | cut -f1)"
+        repo_ver="$(printf '%s' "$line" | cut -f2)"
+        if db_exists "$pname"; then
+            cur_ver="$(db_get "$pname" version)"
+            if [ -n "$repo_ver" ] && deb_gt "$repo_ver" "$cur_ver"; then
+                to_install+=("$pname")
+            else
+                already_installed+=("$pname")
+            fi
         else
-            [ -n "$(index_lookup "$name")" ] || [ -n "$(index_provider "$name")" ] \
-                || die "E: Unable to locate package $name"
             to_install+=("$name")
         fi
     done
 
     for name in "${already_installed[@]}"; do
-        local cur_ver; cur_ver="$(db_get "$name" version)"
+        cur_ver="$(db_get "$name" version)"
         printf '%s is already the newest version (%s).\n' "$name" "${cur_ver:-unknown}"
     done
 
@@ -159,45 +262,10 @@ cmd_install() {
     fi
 
     local order
-    order="$(resolve "${to_install[@]}")" || die "dependency resolution failed; no packages were installed"
+    order="$(RESOLVE_UPGRADE_ROOTS=1 RESOLVE_UPGRADE_DEPS=1 resolve "${to_install[@]}")" \
+        || die "dependency resolution failed; no packages were installed"
 
-    local new_pkgs=() total_bytes=0
-    while IFS= read -r n; do
-        [ -n "$n" ] || continue
-        if ! db_exists "$n"; then
-            new_pkgs+=("$n")
-            local entry line sz
-            entry="$(index_lookup "$n")"
-            if [ -n "$entry" ]; then
-                line="${entry#*	}"
-                sz="$(printf '%s' "$line" | cut -f10)"
-                [ -n "$sz" ] && total_bytes=$((total_bytes + sz))
-            fi
-        fi
-    done <<EOF
-$order
-EOF
-
-    if [ "${#new_pkgs[@]}" -eq 0 ]; then
-        printf '0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\n'
-        return 0
-    fi
-
-    printf 'The following NEW packages will be installed:\n'
-    printf '  %s\n' "${new_pkgs[*]}"
-    if [ "$total_bytes" -gt 0 ]; then
-        printf 'Need to get %s of archives.\n' "$(human_size "$total_bytes")"
-    fi
-
-    local fetch_idx=0
-    while IFS= read -r n; do
-        [ -n "$n" ] || continue
-        if db_exists "$n"; then continue; fi
-        fetch_idx=$((fetch_idx + 1))
-        install_one "$n" "$fetch_idx"
-    done <<EOF
-$order
-EOF
+    apply_plan "$order"
 }
 
 cmd_upgrade() {
@@ -226,13 +294,10 @@ cmd_upgrade() {
         printf '0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\n'
         return 0
     fi
-    printf 'The following packages will be upgraded:\n'
-    printf '  %s\n' "${to_upgrade[*]}"
-    local idx=0
-    for name in "${to_upgrade[@]}"; do
-        idx=$((idx + 1))
-        install_one "$name" "$idx"
-    done
+    local order
+    order="$(RESOLVE_UPGRADE_ROOTS=1 RESOLVE_UPGRADE_DEPS=1 resolve "${to_upgrade[@]}")" \
+        || die "dependency resolution failed; no packages were upgraded"
+    apply_plan "$order"
 }
 
 cmd_clean() {

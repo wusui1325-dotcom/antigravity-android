@@ -15,6 +15,7 @@ PKG_ETC="$PREFIX/etc/pkg"
 PKG_CERT="$PREFIX/etc/tls/cert.pem"
 export SSL_CERT_FILE="$PKG_CERT"
 export CURL_CA_BUNDLE="$PKG_CERT"
+export GIT_SSL_CAINFO="$PKG_CERT"
 export OPENSSL_CONF="${OPENSSL_CONF:-$PREFIX/etc/tls/openssl.cnf}"
 
 log()  { printf 'pkg: %s\n' "$*" >&2; }

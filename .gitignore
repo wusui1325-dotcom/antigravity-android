@@ -13,6 +13,7 @@ cache/
 *.bin
 *.idsig
 !modules/core/pristine/language_server.tar.gz
+!env/compat/openssl4-libs.tar.gz
 web.old_backup/
 env/dist/
 

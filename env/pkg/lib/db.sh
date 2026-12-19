@@ -49,18 +49,37 @@ db_sync_dpkg() {
     local status="${PREFIX}/var/lib/dpkg/status"
     [ -f "$status" ] || return 0
     ensure_dirs
-    local pkg="" ver="" arch=""
+    local pkg="" ver="" arch="" installed=0 val
     while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
         case "$line" in
-            Package:*) pkg="${line#Package: }"; pkg="$(printf '%s' "$pkg" | tr -d ' \r\n\t')" ;;
-            Version:*) ver="${line#Version: }"; ver="$(printf '%s' "$ver" | tr -d ' \r\n\t')" ;;
-            Architecture:*) arch="${line#Architecture: }"; arch="$(printf '%s' "$arch" | tr -d ' \r\n\t')" ;;
+            Package:*)
+                val="${line#Package:}"
+                val="${val#"${val%%[![:space:]]*}"}"
+                pkg="${val%"${val##*[![:space:]]}"}"
+                ;;
+            Version:*)
+                val="${line#Version:}"
+                val="${val#"${val%%[![:space:]]*}"}"
+                ver="${val%"${val##*[![:space:]]}"}"
+                ;;
+            Architecture:*)
+                val="${line#Architecture:}"
+                val="${val#"${val%%[![:space:]]*}"}"
+                arch="${val%"${val##*[![:space:]]}"}"
+                ;;
             Status:*installed)
-                if [ -n "$pkg" ] && [ -n "$ver" ] && ! db_exists "$pkg"; then
+                installed=1
+                ;;
+            "")
+                if [ "$installed" = "1" ] && [ -n "$pkg" ] && [ -n "$ver" ] && ! db_exists "$pkg"; then
                     db_put "$pkg" "$ver" "${arch:-aarch64}" </dev/null
                 fi
+                pkg=""; ver=""; arch=""; installed=0
                 ;;
-            "") pkg=""; ver=""; arch="" ;;
         esac
     done < "$status"
+    if [ "$installed" = "1" ] && [ -n "$pkg" ] && [ -n "$ver" ] && ! db_exists "$pkg"; then
+        db_put "$pkg" "$ver" "${arch:-aarch64}" </dev/null
+    fi
 }
