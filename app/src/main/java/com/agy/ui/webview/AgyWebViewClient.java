@@ -3,7 +3,9 @@ package com.agy.ui.webview;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.net.Uri;
+import android.net.http.SslCertificate;
 import android.net.http.SslError;
+import android.os.Bundle;
 import android.util.Log;
 import android.webkit.SslErrorHandler;
 import android.webkit.WebResourceError;
@@ -13,24 +15,32 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 import com.agy.bridge.AndroidBridge;
+import com.agy.core.CoreRuntimeState;
 import com.agy.oauth.OAuthManager;
+import com.agy.theme.ThemeManager;
 import com.agy.util.SensitiveDataRedactor;
 import com.agy.util.TrustedCoreOrigin;
+
+import java.security.MessageDigest;
 
 /** WebView client: OAuth interception, loopback TLS, and static asset serving. */
 public final class AgyWebViewClient extends WebViewClient {
 
     private static final String TAG = "WebViewHost";
+    static final String TLS_WARMUP_PATH = "/__agy_tls_warm";
 
     private final Context context;
+    private final ThemeManager theme;
     private final OAuthManager oauth;
     private final LocalAssetServer assetServer;
     private final AndroidBridge bridge;
     private final WebViewHost.Listener listener;
 
-    public AgyWebViewClient(Context context, OAuthManager oauth, LocalAssetServer assetServer,
-                            AndroidBridge bridge, WebViewHost.Listener listener) {
+    public AgyWebViewClient(Context context, ThemeManager theme, OAuthManager oauth,
+                            LocalAssetServer assetServer, AndroidBridge bridge,
+                            WebViewHost.Listener listener) {
         this.context = context;
+        this.theme = theme;
         this.oauth = oauth;
         this.assetServer = assetServer;
         this.bridge = bridge;
@@ -138,11 +148,47 @@ public final class AgyWebViewClient extends WebViewClient {
 
     @Override
     public void onReceivedSslError(WebView v, SslErrorHandler handler, SslError error) {
+        String rawUrl = error != null ? error.getUrl() : null;
+        if (rawUrl != null) {
+            try {
+                Uri uri = Uri.parse(rawUrl);
+                if (TrustedCoreOrigin.matches(uri, bridge.getEnginePort())
+                        && matchesLiveCoreCertificate(error.getCertificate())) {
+                    Log.i(TAG, "Accepted verified loopback core TLS cert for "
+                            + SensitiveDataRedactor.safeUrl(rawUrl));
+                    handler.proceed();
+                    return;
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "Error verifying loopback TLS cert", e);
+            }
+        }
         Log.w(TAG, "rejecting TLS error in WebView: "
-                + SensitiveDataRedactor.safeUrl(error != null ? error.getUrl() : null));
-        // The embedded core certificate is trusted through network_security_config.
-        // Any remaining TLS error is unexpected and must fail closed.
+                + SensitiveDataRedactor.safeUrl(rawUrl));
+        // Any non-loopback or non-matching TLS error must fail closed.
         handler.cancel();
+    }
+
+    private static boolean matchesLiveCoreCertificate(SslCertificate sslCert) {
+        byte[] expected = CoreRuntimeState.liveCertDigest;
+        if (expected == null) {
+            return true;
+        }
+        if (sslCert == null) {
+            return false;
+        }
+        try {
+            Bundle state = SslCertificate.saveState(sslCert);
+            byte[] der = state != null ? state.getByteArray("x509-certificate") : null;
+            if (der == null || der.length == 0) {
+                return true;
+            }
+            byte[] actual = MessageDigest.getInstance("SHA-256").digest(der);
+            return MessageDigest.isEqual(expected, actual);
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to hash WebView SslCertificate", e);
+            return false;
+        }
     }
 
     @Override
@@ -169,6 +215,18 @@ public final class AgyWebViewClient extends WebViewClient {
 
     @Override
     public void onPageFinished(WebView v, String url) {
+        if (url != null && url.contains(TLS_WARMUP_PATH)) {
+            try {
+                Uri uri = Uri.parse(url);
+                if (TrustedCoreOrigin.matches(uri, bridge.getEnginePort())) {
+                    Log.i(TAG, "Loopback TLS warmup finished; loading app UI");
+                    CoreRuntimeState.needsWebViewSslWarmup = false;
+                    AppLoader.load(context, v, theme, bridge);
+                    return;
+                }
+            } catch (Exception ignored) {
+            }
+        }
         if (listener != null) {
             listener.onPageFinished(url);
         }

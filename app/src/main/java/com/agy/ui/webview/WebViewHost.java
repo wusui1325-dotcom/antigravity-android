@@ -1,9 +1,11 @@
 package com.agy.ui.webview;
 
 import android.content.Context;
+import android.util.Log;
 import android.webkit.WebView;
 
 import com.agy.bridge.AndroidBridge;
+import com.agy.core.CoreRuntimeState;
 import com.agy.oauth.OAuthManager;
 import com.agy.theme.ThemeManager;
 import com.agy.util.CoreUrl;
@@ -15,6 +17,7 @@ import com.agy.util.CoreUrl;
  */
 public final class WebViewHost {
 
+    private static final String TAG = "WebViewHost";
     public static final String DESKTOP_UA = WebSettingsFactory.DESKTOP_UA;
 
     public interface Listener {
@@ -41,7 +44,7 @@ public final class WebViewHost {
         this.webView.setWebChromeClient(new AgyWebChromeClient(
                 new PopupWindowHandler(context, oauth), fileChooserCallback));
         this.webView.setWebViewClient(new AgyWebViewClient(
-                context, oauth, assetServer, bridge, new Listener() {
+                context, theme, oauth, assetServer, bridge, new Listener() {
             @Override
             public void onPageFinished(String url) {
                 if (WebViewHost.this.listener != null) {
@@ -104,8 +107,21 @@ public final class WebViewHost {
         });
     }
 
-    /** Loads our asset UI with the app config injected ahead of every app script. */
+    /**
+     * Loads our asset UI with the app config injected ahead of every app script.
+     * If the loopback core's self-signed cert differs from the APK-bundled pin
+     * (e.g. after a hot-update of Google's official core), performs a 1-shot
+     * loopback main-frame TLS warmup first so Chromium registers the verified
+     * loopback cert exception for all subsequent fetch/ConnectRPC subresources.
+     */
     public void loadApp() {
+        if (CoreRuntimeState.needsWebViewSslWarmup) {
+            int port = bridge.getEnginePort();
+            String warmUrl = "https://127.0.0.1:" + port + AgyWebViewClient.TLS_WARMUP_PATH;
+            Log.i(TAG, "Starting loopback WebView TLS warmup: " + warmUrl);
+            webView.loadUrl(warmUrl);
+            return;
+        }
         AppLoader.load(context, webView, theme, bridge);
     }
 }

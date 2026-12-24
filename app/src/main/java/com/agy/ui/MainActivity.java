@@ -17,6 +17,7 @@ import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebView;
 import android.widget.FrameLayout;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -41,8 +42,10 @@ import com.agy.util.ViewParams;
 
 /**
  * Activity host: starts CoreServerService early to overlap core boot with
- * WebView initialization, shows a native splash until the UI paints, wires
- * theming/OAuth, and triggers automatic background AGY update checks on launch.
+ * WebView initialization, immediately checks for official Google Antigravity
+ * core updates on launch (showing a full-screen centered-logo progress view
+ * when updating), shows a native splash until the UI paints, and wires
+ * theming/OAuth.
  */
 public class MainActivity extends Activity
         implements WebViewHost.Listener, AgyWebChromeClient.FileChooserCallback {
@@ -53,7 +56,6 @@ public class MainActivity extends Activity
     private static final long SPLASH_TIMEOUT_MS = 60000;
     private static final long POLL_STARTUP_INTERVAL_MS = 100;
     private static final long POLL_READY_INTERVAL_MS = 2500;
-    private static final long UPDATE_CHECK_DELAY_MS = 1500;
 
     public static volatile MainActivity activeActivity;
 
@@ -70,15 +72,73 @@ public class MainActivity extends Activity
 
     private boolean appLoaded = false;
     private boolean activityResumed = false;
+    private boolean coreUpdating = false;
     private int loadedGeneration = -1;
     private long splashDeadline;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
+    private final CoreUpdater.ProgressListener coreUpdateListener = new CoreUpdater.ProgressListener() {
+        @Override
+        public void onUpdateStarted(String remoteVersion) {
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            coreUpdating = true;
+            handler.removeCallbacks(splashWatchdog);
+            if (splash != null) {
+                splash.clearFatal();
+                splash.showUpdateProgress(
+                        "發現 Google Antigravity 核心新版 v" + remoteVersion + "，準備更新…",
+                        0, true);
+            }
+        }
+
+        @Override
+        public void onProgress(String statusText, int percent, boolean indeterminate) {
+            if (isFinishing() || isDestroyed() || !coreUpdating) {
+                return;
+            }
+            if (splash != null) {
+                splash.showUpdateProgress(statusText, percent, indeterminate);
+            }
+        }
+
+        @Override
+        public void onUpdateFinished(boolean updated, String errorMessage) {
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            coreUpdating = false;
+            splashDeadline = System.currentTimeMillis() + SPLASH_TIMEOUT_MS;
+            if (updated) {
+                appLoaded = false;
+                loadedGeneration = -1;
+                if (splash != null) {
+                    splash.clearFatal();
+                    splash.showLoading();
+                }
+                watchCore();
+            } else {
+                Toast.makeText(getApplicationContext(),
+                        "核心更新失敗，將使用現有版本繼續啟動",
+                        Toast.LENGTH_LONG).show();
+                if (splash != null) {
+                    splash.clearFatal();
+                    splash.showLoading();
+                }
+                if (CoreRuntimeState.serverUrl == null) {
+                    startCoreService();
+                }
+                watchCore();
+            }
+        }
+    };
+
     private final Runnable splashWatchdog = new Runnable() {
         @Override
         public void run() {
-            if (appLoaded && splash != null && !splash.isFatalShown()) {
+            if (!coreUpdating && appLoaded && splash != null && !splash.isFatalShown()) {
                 Log.w(TAG, "watchdog: auto-dismissing splash after timeout");
                 dismissSplash();
             }
@@ -114,8 +174,12 @@ public class MainActivity extends Activity
         }
     };
 
+    public CoreUpdater.ProgressListener getCoreUpdateListener() {
+        return coreUpdateListener;
+    }
+
     private void watchCore() {
-        if (splash == null) {
+        if (splash == null || coreUpdating) {
             return;
         }
         String error = CoreRuntimeState.lastError;
@@ -188,16 +252,10 @@ public class MainActivity extends Activity
         CoreRuntimeState.addListener(coreStateListener);
         requestStoragePermissions();
 
-        // Check & auto-download AGY updates on every app launch without competing
-        // with initial startup CPU/disk I/O.
-        handler.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                if (!isFinishing() && !isDestroyed()) {
-                    CoreUpdater.checkOnLaunch(MainActivity.this);
-                }
-            }
-        }, UPDATE_CHECK_DELAY_MS);
+        // Check for official Google Antigravity core updates immediately on launch.
+        // If an update is available, coreUpdateListener switches SplashController
+        // into the full-screen centered-logo progress view.
+        CoreUpdater.checkOnLaunch(this, coreUpdateListener);
     }
 
     private void startCoreService() {
@@ -219,7 +277,7 @@ public class MainActivity extends Activity
 
     /** Keep the splash visible and replace it with a readable failure message. */
     public void showFatalError(String message) {
-        if (splash != null) {
+        if (splash != null && !coreUpdating) {
             splash.showFatalError(message);
         }
     }
@@ -255,6 +313,9 @@ public class MainActivity extends Activity
 
     /** Idempotent; called by AndroidBridge.onUiReady() on the main thread. */
     public void dismissSplash() {
+        if (coreUpdating) {
+            return;
+        }
         handler.removeCallbacks(splashWatchdog);
         if (splash != null) {
             Log.i(TAG, "dismissSplash: fading out splashView");
@@ -373,6 +434,9 @@ public class MainActivity extends Activity
 
     @Override
     public void onBackPressed() {
+        if (coreUpdating) {
+            return;
+        }
         if (!BackNavigator.handle(webViewHost != null ? webViewHost.getWebView() : null)) {
             super.onBackPressed();
         }

@@ -2,6 +2,7 @@ package com.agy.ui.splash;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -9,7 +10,9 @@ import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -17,15 +20,17 @@ import com.agy.theme.ThemeManager;
 
 /**
  * Lightweight native splash overlay: displays {@link NativeSplashDotsView}
- * during startup without allocating a second Chromium WebView, and lazily
- * builds a native status/error card only when a transient restart or fatal
- * failure occurs.
+ * during startup without allocating a second Chromium WebView, provides a
+ * full-screen centered-logo update progress view when a Google Antigravity
+ * core update is in progress, and lazily builds a native status/error card
+ * when a transient restart or fatal failure occurs.
  */
 public final class SplashController {
 
     public static final int MODE_LOADING = 0;
     public static final int MODE_TRANSIENT = 1;
     public static final int MODE_ERROR = 2;
+    public static final int MODE_UPDATING = 3;
 
     private final Context context;
     private final FrameLayout container;
@@ -39,6 +44,11 @@ public final class SplashController {
     private Button retryButton;
     private Button copyLogsButton;
     private Button saveLogsButton;
+
+    private LinearLayout updatePanel;
+    private ImageView updateLogoView;
+    private ProgressBar updateProgressBar;
+    private TextView updateStatusView;
 
     private SplashRetryListener retryListener;
     private boolean dismissed = false;
@@ -76,6 +86,10 @@ public final class SplashController {
         return fatalShown;
     }
 
+    public boolean isUpdating() {
+        return mode == MODE_UPDATING;
+    }
+
     public void setRetryListener(SplashRetryListener listener) {
         this.retryListener = listener;
         if (retryButton != null) {
@@ -98,9 +112,37 @@ public final class SplashController {
         }
     }
 
+    /**
+     * Full-screen core update UI: centered app logo with a horizontal progress
+     * bar and real-time status text underneath.
+     */
+    public void showUpdateProgress(String statusText, int percent, boolean indeterminate) {
+        fatalShown = false;
+        setVisible();
+        ensureUpdatePanel();
+        mode = MODE_UPDATING;
+
+        dotsView.stopAnimation();
+        dotsView.setVisibility(View.GONE);
+        if (overlayPanel != null) {
+            overlayPanel.setVisibility(View.GONE);
+        }
+        updatePanel.setVisibility(View.VISIBLE);
+
+        int clamped = Math.max(0, Math.min(100, percent));
+        if (updateProgressBar.isIndeterminate() != indeterminate) {
+            updateProgressBar.setIndeterminate(indeterminate);
+        }
+        if (!indeterminate) {
+            updateProgressBar.setProgress(clamped);
+        }
+        updateStatusView.setText(statusText != null ? statusText : "");
+        applyThemeColors();
+    }
+
     /** Non-fatal status (auto-restart running): overlay without a Retry button. */
     public void showTransient(String message) {
-        if (fatalShown) {
+        if (fatalShown || mode == MODE_UPDATING) {
             return;
         }
         setVisible();
@@ -110,7 +152,7 @@ public final class SplashController {
 
     /** Fail-closed startup failure: readable message with a Retry action. */
     public void showFatalError(String message) {
-        if (fatalShown) {
+        if (fatalShown || mode == MODE_UPDATING) {
             return;
         }
         fatalShown = true;
@@ -138,7 +180,7 @@ public final class SplashController {
 
     /** Idempotent; called by AndroidBridge.onUiReady() on the main thread. */
     public void dismiss() {
-        if (dismissed) {
+        if (dismissed || mode == MODE_UPDATING) {
             return;
         }
         dismissed = true;
@@ -175,6 +217,9 @@ public final class SplashController {
         if (overlayPanel != null) {
             overlayPanel.setVisibility(View.GONE);
         }
+        if (updatePanel != null) {
+            updatePanel.setVisibility(View.GONE);
+        }
         dotsView.setVisibility(View.VISIBLE);
         dotsView.startAnimation();
     }
@@ -183,11 +228,70 @@ public final class SplashController {
         ensureOverlayPanel();
         dotsView.stopAnimation();
         dotsView.setVisibility(View.GONE);
+        if (updatePanel != null) {
+            updatePanel.setVisibility(View.GONE);
+        }
         titleView.setText(title);
         messageView.setText(message != null ? message : "");
         retryButton.setVisibility(showRetry ? View.VISIBLE : View.GONE);
         overlayPanel.setVisibility(View.VISIBLE);
         applyThemeColors();
+    }
+
+    private void ensureUpdatePanel() {
+        if (updatePanel != null) {
+            return;
+        }
+        float d = context.getResources().getDisplayMetrics().density;
+        int screenWidth = context.getResources().getDisplayMetrics().widthPixels;
+        int barWidth = Math.min(Math.round(260 * d), Math.round(screenWidth * 0.72f));
+
+        updatePanel = new LinearLayout(context);
+        updatePanel.setOrientation(LinearLayout.VERTICAL);
+        updatePanel.setGravity(Gravity.CENTER);
+        int hPad = Math.round(28 * d);
+        updatePanel.setPadding(hPad, hPad, hPad, hPad);
+
+        updateLogoView = new ImageView(context);
+        updateLogoView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        int logoRes = context.getResources().getIdentifier(
+                "splash_logo", "drawable", context.getPackageName());
+        if (logoRes == 0) {
+            logoRes = context.getResources().getIdentifier(
+                    "ic_launcher_logo", "drawable", context.getPackageName());
+        }
+        if (logoRes != 0) {
+            updateLogoView.setImageResource(logoRes);
+        }
+        int logoSize = Math.round(96 * d);
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(logoSize, logoSize);
+        logoLp.gravity = Gravity.CENTER_HORIZONTAL;
+        updatePanel.addView(updateLogoView, logoLp);
+
+        updateProgressBar = new ProgressBar(
+                context, null, android.R.attr.progressBarStyleHorizontal);
+        updateProgressBar.setMax(100);
+        updateProgressBar.setIndeterminate(true);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
+                barWidth, Math.round(8 * d));
+        barLp.gravity = Gravity.CENTER_HORIZONTAL;
+        barLp.topMargin = Math.round(28 * d);
+        updatePanel.addView(updateProgressBar, barLp);
+
+        updateStatusView = new TextView(context);
+        updateStatusView.setTextSize(14f);
+        updateStatusView.setGravity(Gravity.CENTER_HORIZONTAL);
+        updateStatusView.setMinLines(2);
+        updateStatusView.setLineSpacing(0f, 1.25f);
+        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        statusLp.topMargin = Math.round(14 * d);
+        updatePanel.addView(updateStatusView, statusLp);
+
+        container.addView(updatePanel, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
     }
 
     private void ensureOverlayPanel() {
@@ -288,11 +392,21 @@ public final class SplashController {
         boolean dark = theme == null || theme.isDark();
         int bg = theme != null ? theme.getBackgroundColor() : (dark ? 0xFF0B0E17 : Color.WHITE);
         int fg = dark ? 0xFFF1F5F9 : 0xFF0F172A;
+        int subFg = dark ? 0xFFCBD5E1 : 0xFF334155;
+        int accent = dark ? 0xFF38BDF8 : 0xFF0284C7;
+        int track = dark ? 0xFF1E293B : 0xFFE2E8F0;
         int cardBg = dark ? 0xFF151B2B : 0xFFF1F5F9;
         int btnBg = dark ? 0xFF1E293B : 0xFFE2E8F0;
 
         container.setBackgroundColor(bg);
         dotsView.setDark(dark);
+
+        if (updatePanel != null) {
+            updateStatusView.setTextColor(subFg);
+            updateProgressBar.setProgressTintList(ColorStateList.valueOf(accent));
+            updateProgressBar.setIndeterminateTintList(ColorStateList.valueOf(accent));
+            updateProgressBar.setProgressBackgroundTintList(ColorStateList.valueOf(track));
+        }
 
         if (overlayPanel != null) {
             titleView.setTextColor(fg);
@@ -302,7 +416,7 @@ public final class SplashController {
             cardShape.setCornerRadius(12f * context.getResources().getDisplayMetrics().density);
             messageView.setBackground(cardShape);
 
-            styleButton(retryButton, dark ? 0xFF0284C7 : 0xFF0284C7, Color.WHITE);
+            styleButton(retryButton, 0xFF0284C7, Color.WHITE);
             styleButton(copyLogsButton, btnBg, fg);
             styleButton(saveLogsButton, btnBg, fg);
         }

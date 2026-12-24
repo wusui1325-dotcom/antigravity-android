@@ -7,13 +7,14 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
+import android.os.SystemClock;
 import android.util.Log;
 import android.widget.Toast;
 
 import com.agy.BuildConfig;
-import com.agy.core.CoreRuntimeState;
 import com.agy.core.CoreServerService;
 import com.agy.runtime.RuntimePaths;
+import com.agy.ui.MainActivity;
 import com.agy.util.AtomicFileWriter;
 import com.agy.util.FileModeUtil;
 import com.agy.util.IoUtil;
@@ -30,7 +31,6 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.ref.WeakReference;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -41,19 +41,24 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * Background hot-updater for the native official Google Antigravity core
+ * Hot-updater for the native official Google Antigravity core
  * (liblanguage_server.so + patched official web UI).
  *
- * Runs on every app launch in a low-priority background thread:
+ * Checks immediately on app launch:
  * 1. Compares the active on-device Google AGY core version against the latest
  *    verified core-update bundle published by CI (agy-core-manifest.json).
- * 2. Streams agy-core-update.zip into cacheDir, verifies SHA-256 of both the
- *    archive and extracted ELF64 AArch64 language_server binary.
- * 3. Atomically hot-swaps files/runtime/bin/liblanguage_server.so and
- *    files/web/ without requiring an APK reinstall, then restarts
- *    CoreServerService so MainActivity reloads into the new core seamlessly.
+ * 2. When a newer core is found, notifies {@link ProgressListener} so the UI
+ *    switches to the full-screen centered-logo update progress screen and
+ *    streams real-time percentage + status updates throughout download,
+ *    SHA-256 verification, extraction, atomic hot-swap, and core restart.
  */
 public final class CoreUpdater {
+
+    public interface ProgressListener {
+        void onUpdateStarted(String remoteVersion);
+        void onProgress(String statusText, int percent, boolean indeterminate);
+        void onUpdateFinished(boolean updated, String errorMessage);
+    }
 
     private static final String TAG = "CoreUpdater";
     private static final String RELEASES_API =
@@ -63,10 +68,13 @@ public final class CoreUpdater {
     private static final String USER_AGENT =
             "Antigravity-Android/" + BuildConfig.APP_VERSION_NAME
                     + " (Core/" + BuildConfig.CORE_VERSION + ")";
-    private static final int CONNECT_TIMEOUT_MS = 10_000;
-    private static final int READ_TIMEOUT_MS = 30_000;
+    private static final int CHECK_CONNECT_TIMEOUT_MS = 5_000;
+    private static final int CHECK_READ_TIMEOUT_MS = 8_000;
+    private static final int DOWNLOAD_CONNECT_TIMEOUT_MS = 12_000;
+    private static final int DOWNLOAD_READ_TIMEOUT_MS = 45_000;
     private static final int MAX_REDIRECTS = 6;
     private static final int BUFFER_SIZE = 65_536;
+    private static final long PROGRESS_THROTTLE_MS = 100L;
 
     private static final AtomicBoolean LAUNCH_CHECK_STARTED = new AtomicBoolean(false);
     private static final AtomicBoolean CHECK_IN_PROGRESS = new AtomicBoolean(false);
@@ -91,15 +99,21 @@ public final class CoreUpdater {
         return BuildConfig.CORE_VERSION;
     }
 
-    /** Called once per app launch from MainActivity (non-blocking). */
+    /** Called immediately on app launch from MainActivity. */
     public static void checkOnLaunch(Activity activity) {
+        checkOnLaunch(activity, activity instanceof MainActivity
+                ? ((MainActivity) activity).getCoreUpdateListener() : null);
+    }
+
+    /** Called immediately on app launch with a full-screen progress listener. */
+    public static void checkOnLaunch(Activity activity, ProgressListener listener) {
         if (activity == null) {
             return;
         }
         if (!LAUNCH_CHECK_STARTED.compareAndSet(false, true)) {
             return;
         }
-        startCheck(activity, false);
+        startCheck(activity, false, listener);
     }
 
     /** Triggered manually from settings or bridge. */
@@ -107,10 +121,13 @@ public final class CoreUpdater {
         if (activity == null) {
             return;
         }
-        startCheck(activity, true);
+        ProgressListener listener = activity instanceof MainActivity
+                ? ((MainActivity) activity).getCoreUpdateListener() : null;
+        startCheck(activity, true, listener);
     }
 
-    private static void startCheck(Activity activity, final boolean userInitiated) {
+    private static void startCheck(
+            Activity activity, final boolean userInitiated, final ProgressListener listener) {
         if (!CHECK_IN_PROGRESS.compareAndSet(false, true)) {
             if (userInitiated) {
                 showToast(activity.getApplicationContext(), "正在檢查 Google Antigravity 核心更新…");
@@ -118,17 +135,23 @@ public final class CoreUpdater {
             return;
         }
         final Context appCtx = activity.getApplicationContext();
-        final WeakReference<Activity> activityRef = new WeakReference<>(activity);
 
         Thread worker = new Thread(new Runnable() {
             @Override
             public void run() {
+                boolean[] updateStarted = new boolean[]{false};
                 try {
-                    Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
-                    runCheckAndHotUpdate(appCtx, activityRef, userInitiated);
+                    Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT);
+                    boolean updated = runCheckAndHotUpdate(
+                            appCtx, userInitiated, listener, updateStarted);
+                    if (updateStarted[0] && listener != null) {
+                        postFinished(listener, updated, null);
+                    }
                 } catch (Throwable t) {
                     Log.w(TAG, "Core auto-update failed: " + t.getMessage(), t);
-                    if (userInitiated) {
+                    if (updateStarted[0] && listener != null) {
+                        postFinished(listener, false, t.getMessage());
+                    } else if (userInitiated) {
                         showToast(appCtx, "檢查核心更新失敗，請稍後再試");
                     }
                 } finally {
@@ -140,8 +163,11 @@ public final class CoreUpdater {
         worker.start();
     }
 
-    private static void runCheckAndHotUpdate(
-            Context appCtx, WeakReference<Activity> activityRef, boolean userInitiated) throws Exception {
+    private static boolean runCheckAndHotUpdate(
+            Context appCtx,
+            boolean userInitiated,
+            final ProgressListener listener,
+            boolean[] updateStartedFlag) throws Exception {
         String currentCore = getActiveCoreVersion(appCtx);
         ReleaseAssets assets = findLatestCoreAssets();
         if (assets == null) {
@@ -149,15 +175,17 @@ public final class CoreUpdater {
             if (userInitiated) {
                 showToast(appCtx, "Google Antigravity 核心已是最新版本 (v" + currentCore + ")");
             }
-            return;
+            return false;
         }
 
-        String manifestJson = httpGetString(assets.manifestUrl, "application/json");
+        String manifestJson = httpGetString(
+                assets.manifestUrl, "application/json",
+                CHECK_CONNECT_TIMEOUT_MS, CHECK_READ_TIMEOUT_MS);
         if (manifestJson == null || manifestJson.isEmpty()) {
-            return;
+            return false;
         }
         JSONObject manifest = new JSONObject(manifestJson);
-        String remoteCore = manifest.optString("core_version", "").trim();
+        final String remoteCore = manifest.optString("core_version", "").trim();
         String expectedZipSha = manifest.optString("zip_sha256", "").trim().toLowerCase(Locale.US);
         String expectedCoreSha = manifest.optString("core_sha256", "").trim().toLowerCase(Locale.US);
 
@@ -167,11 +195,19 @@ public final class CoreUpdater {
             if (userInitiated) {
                 showToast(appCtx, "Google Antigravity 核心已是最新版本 (v" + currentCore + ")");
             }
-            return;
+            return false;
         }
 
         Log.i(TAG, "New official Google AGY core available: " + currentCore + " -> " + remoteCore);
-        showToast(appCtx, "發現 Google Antigravity 核心新版 v" + remoteCore + "，背景更新中…");
+        updateStartedFlag[0] = true;
+        if (listener != null) {
+            postStarted(listener, remoteCore);
+            postProgress(listener,
+                    "發現 Google Antigravity 核心新版 v" + remoteCore + "，準備下載…",
+                    0, true);
+        } else {
+            showToast(appCtx, "發現 Google Antigravity 核心新版 v" + remoteCore + "，正在更新…");
+        }
 
         File cacheDir = new File(appCtx.getCacheDir(), "core_updates");
         if (!cacheDir.exists() && !cacheDir.mkdirs()) {
@@ -180,9 +216,20 @@ public final class CoreUpdater {
         cleanupOldFiles(cacheDir, "agy-core-" + remoteCore + ".zip");
 
         File zipFile = new File(cacheDir, "agy-core-" + remoteCore + ".zip");
-        if (!zipFile.isFile() || !verifyFileSha256(zipFile, expectedZipSha)) {
+        boolean cachedValid = false;
+        if (zipFile.isFile()) {
+            if (listener != null) {
+                postProgress(listener, "正在驗證已下載的核心更新檔…", 0, true);
+            }
+            cachedValid = verifyFileSha256(zipFile, expectedZipSha);
+        }
+
+        if (!cachedValid) {
             File partFile = new File(cacheDir, "agy-core-" + remoteCore + ".zip.part");
-            String actualZipSha = downloadWithSha256(assets.zipUrl, partFile);
+            String actualZipSha = downloadWithSha256(assets.zipUrl, partFile, remoteCore, listener);
+            if (listener != null) {
+                postProgress(listener, "正在驗證更新封包完整性…", 100, true);
+            }
             if (!expectedZipSha.isEmpty() && !expectedZipSha.equalsIgnoreCase(actualZipSha)) {
                 partFile.delete();
                 throw new IOException("Core update zip SHA-256 mismatch");
@@ -204,7 +251,14 @@ public final class CoreUpdater {
         }
 
         try {
-            extractZipSafely(zipFile, stagingRoot);
+            if (listener != null) {
+                postProgress(listener, "正在解壓縮核心與介面資源…", 0, true);
+            }
+            extractZipSafely(zipFile, stagingRoot, listener);
+
+            if (listener != null) {
+                postProgress(listener, "正在校驗核心執行檔簽章…", 100, true);
+            }
 
             File stagedCore = new File(stagingRoot, "runtime/bin/" + RuntimePaths.CORE_NAME);
             File stagedManifest = new File(stagingRoot, "runtime/manifest.json");
@@ -225,21 +279,14 @@ public final class CoreUpdater {
 
             FileModeUtil.setExec(stagedCore);
 
-            // Wait briefly if initial core startup is still in progress so we swap cleanly
-            long waitEnd = System.currentTimeMillis() + 15_000L;
-            while (CoreRuntimeState.serverUrl == null && CoreRuntimeState.lastError == null
-                    && System.currentTimeMillis() < waitEnd) {
-                try {
-                    Thread.sleep(250);
-                } catch (InterruptedException ignored) {
-                    break;
-                }
+            if (listener != null) {
+                postProgress(listener, "正在套用核心更新 v" + remoteCore + "…", 100, true);
             }
 
             // Stop running core service before replacing the executable & web directory
             appCtx.stopService(new Intent(appCtx, CoreServerService.class));
             try {
-                Thread.sleep(600);
+                Thread.sleep(500);
             } catch (InterruptedException ignored) {
             }
 
@@ -253,7 +300,6 @@ public final class CoreUpdater {
                 throw new IOException("Failed to back up existing core binary");
             }
             if (!stagedCore.renameTo(liveCore)) {
-                // Rollback on failure
                 if (backupCore.exists()) {
                     backupCore.renameTo(liveCore);
                 }
@@ -300,22 +346,31 @@ public final class CoreUpdater {
             zipFile.delete();
 
             Log.i(TAG, "Successfully hot-updated official Google AGY core to v" + remoteCore);
-            showToast(appCtx, "Google Antigravity 核心已自動更新至 v" + remoteCore + "，正在重新載入…");
+            if (listener != null) {
+                postProgress(listener,
+                        "核心已更新至 v" + remoteCore + "，正在啟動服務…",
+                        100, true);
+            } else {
+                showToast(appCtx, "Google Antigravity 核心已更新至 v" + remoteCore + "，正在重新載入…");
+            }
 
-            // Restart CoreServerService -> bumps CoreRuntimeState.readyGeneration -> MainActivity reloads WebView
+            // Restart CoreServerService -> bumps CoreRuntimeState.readyGeneration -> MainActivity loads new core
             Intent svc = new Intent(appCtx, CoreServerService.class);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 appCtx.startForegroundService(svc);
             } else {
                 appCtx.startService(svc);
             }
+            return true;
         } finally {
             deleteRecursive(stagingRoot);
         }
     }
 
     private static ReleaseAssets findLatestCoreAssets() throws Exception {
-        String body = httpGetString(RELEASES_API, "application/vnd.github+json");
+        String body = httpGetString(
+                RELEASES_API, "application/vnd.github+json",
+                CHECK_CONNECT_TIMEOUT_MS, CHECK_READ_TIMEOUT_MS);
         if (body == null || body.isEmpty()) {
             return null;
         }
@@ -354,8 +409,9 @@ public final class CoreUpdater {
         return null;
     }
 
-    private static String httpGetString(String urlStr, String accept) throws IOException {
-        HttpURLConnection conn = openWithRedirects(urlStr, accept);
+    private static String httpGetString(
+            String urlStr, String accept, int connectTimeoutMs, int readTimeoutMs) throws IOException {
+        HttpURLConnection conn = openWithRedirects(urlStr, accept, connectTimeoutMs, readTimeoutMs);
         try {
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) {
@@ -376,21 +432,51 @@ public final class CoreUpdater {
         }
     }
 
-    private static String downloadWithSha256(String urlStr, File dest) throws Exception {
-        HttpURLConnection conn = openWithRedirects(urlStr, "application/octet-stream");
+    private static String downloadWithSha256(
+            String urlStr, File dest, String remoteCore, ProgressListener listener) throws Exception {
+        HttpURLConnection conn = openWithRedirects(
+                urlStr, "application/octet-stream",
+                DOWNLOAD_CONNECT_TIMEOUT_MS, DOWNLOAD_READ_TIMEOUT_MS);
         try {
             int code = conn.getResponseCode();
             if (code < 200 || code >= 300) {
                 throw new IOException("Download failed with HTTP " + code);
             }
+            long totalBytes = parseContentLength(conn);
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             byte[] buf = new byte[BUFFER_SIZE];
+            long downloaded = 0L;
+            long lastNotifyAt = 0L;
+            int lastPercent = -1;
+
             try (InputStream in = new BufferedInputStream(conn.getInputStream(), BUFFER_SIZE);
                  FileOutputStream out = new FileOutputStream(dest)) {
                 int n;
                 while ((n = in.read(buf)) != -1) {
                     out.write(buf, 0, n);
                     md.update(buf, 0, n);
+                    downloaded += n;
+
+                    if (listener != null) {
+                        long now = SystemClock.uptimeMillis();
+                        if (totalBytes > 0) {
+                            int pct = (int) Math.min(100L, (downloaded * 100L) / totalBytes);
+                            if (pct != lastPercent && (now - lastNotifyAt >= PROGRESS_THROTTLE_MS || pct == 100)) {
+                                lastPercent = pct;
+                                lastNotifyAt = now;
+                                String status = String.format(Locale.US,
+                                        "正在下載核心 v%s (%d%% · %s / %s)",
+                                        remoteCore, pct, formatMb(downloaded), formatMb(totalBytes));
+                                postProgress(listener, status, pct, false);
+                            }
+                        } else if (now - lastNotifyAt >= PROGRESS_THROTTLE_MS) {
+                            lastNotifyAt = now;
+                            String status = String.format(Locale.US,
+                                    "正在下載核心 v%s (%s)",
+                                    remoteCore, formatMb(downloaded));
+                            postProgress(listener, status, 0, true);
+                        }
+                    }
                 }
                 out.flush();
             }
@@ -400,13 +486,29 @@ public final class CoreUpdater {
         }
     }
 
-    private static HttpURLConnection openWithRedirects(String urlStr, String accept) throws IOException {
+    private static long parseContentLength(HttpURLConnection conn) {
+        String header = conn.getHeaderField("Content-Length");
+        if (header != null && !header.isEmpty()) {
+            try {
+                return Long.parseLong(header.trim());
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return conn.getContentLength();
+    }
+
+    private static String formatMb(long bytes) {
+        return String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0));
+    }
+
+    private static HttpURLConnection openWithRedirects(
+            String urlStr, String accept, int connectTimeoutMs, int readTimeoutMs) throws IOException {
         String current = urlStr;
         for (int i = 0; i < MAX_REDIRECTS; i++) {
             HttpURLConnection conn = (HttpURLConnection) new URL(current).openConnection();
             conn.setInstanceFollowRedirects(false);
-            conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-            conn.setReadTimeout(READ_TIMEOUT_MS);
+            conn.setConnectTimeout(connectTimeoutMs);
+            conn.setReadTimeout(readTimeoutMs);
             conn.setRequestProperty("User-Agent", USER_AGENT);
             if (accept != null) {
                 conn.setRequestProperty("Accept", accept);
@@ -429,9 +531,14 @@ public final class CoreUpdater {
         throw new IOException("Too many redirects");
     }
 
-    private static void extractZipSafely(File zipFile, File destDir) throws IOException {
+    private static void extractZipSafely(
+            File zipFile, File destDir, ProgressListener listener) throws IOException {
         String destCanonical = destDir.getCanonicalPath() + File.separator;
         byte[] buf = new byte[BUFFER_SIZE];
+        long totalZipSize = Math.max(1L, zipFile.length());
+        long extractedBytes = 0L;
+        long lastNotifyAt = 0L;
+
         try (ZipInputStream zis = new ZipInputStream(
                 new BufferedInputStream(new FileInputStream(zipFile), BUFFER_SIZE))) {
             ZipEntry entry;
@@ -455,6 +562,19 @@ public final class CoreUpdater {
                         int n;
                         while ((n = zis.read(buf)) != -1) {
                             bos.write(buf, 0, n);
+                            extractedBytes += n;
+                            if (listener != null) {
+                                long now = SystemClock.uptimeMillis();
+                                if (now - lastNotifyAt >= PROGRESS_THROTTLE_MS) {
+                                    lastNotifyAt = now;
+                                    // Uncompressed bundle is ~2.3x compressed zip size; clamp safely.
+                                    long estTotal = totalZipSize * 23L / 10L;
+                                    int pct = (int) Math.min(99L, (extractedBytes * 100L) / Math.max(1L, estTotal));
+                                    postProgress(listener,
+                                            "正在解壓縮核心與介面資源… (" + pct + "%)",
+                                            pct, false);
+                                }
+                            }
                         }
                     }
                 }
@@ -525,6 +645,36 @@ public final class CoreUpdater {
             }
         }
         f.delete();
+    }
+
+    private static void postStarted(final ProgressListener listener, final String remoteVersion) {
+        MAIN.post(new Runnable() {
+            @Override
+            public void run() {
+                listener.onUpdateStarted(remoteVersion);
+            }
+        });
+    }
+
+    private static void postProgress(
+            final ProgressListener listener, final String statusText,
+            final int percent, final boolean indeterminate) {
+        MAIN.post(new Runnable() {
+            @Override
+            public void run() {
+                listener.onProgress(statusText, percent, indeterminate);
+            }
+        });
+    }
+
+    private static void postFinished(
+            final ProgressListener listener, final boolean updated, final String errorMessage) {
+        MAIN.post(new Runnable() {
+            @Override
+            public void run() {
+                listener.onUpdateFinished(updated, errorMessage);
+            }
+        });
     }
 
     private static void showToast(final Context appCtx, final String msg) {
