@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.Charset;
+import java.util.Arrays;
 
 /**
  * Materializes the bionic bridges in getFilesDir()/runtime/bin. Must run after
@@ -26,6 +27,7 @@ import java.nio.charset.Charset;
 public final class ShellBridgeInstaller {
 
     private static final String TAG = "ShellBridgeInstaller";
+    private static final Charset UTF8 = Charset.forName("UTF-8");
 
     private static final String[] OPEN_URL_SHIMS = {
             "xdg-open", "open", "open_helper", "sensible-browser",
@@ -108,7 +110,7 @@ public final class ShellBridgeInstaller {
      * Materializes the bionic bridges. The bulk pass (one script per $PREFIX/bin
      * tool, ~400 files) only runs when the marker is missing/stale or {@code force}
      * is set (fresh env install); a warm launch just refreshes the cheap critical
-     * shims.
+     * shims (skipping unchanged files).
      */
     public static synchronized void install(RuntimeManager rm, boolean force) {
         File bin = rm.getBinDir();
@@ -168,7 +170,7 @@ public final class ShellBridgeInstaller {
         try (InputStream in = new FileInputStream(marker)) {
             byte[] buf = new byte[256];
             int n = in.read(buf);
-            String content = n > 0 ? new String(buf, 0, n, Charset.forName("UTF-8")) : "";
+            String content = n > 0 ? new String(buf, 0, n, UTF8) : "";
             return content.equals(markerContent(prefix, toolCount));
         } catch (IOException e) {
             return false;
@@ -177,7 +179,7 @@ public final class ShellBridgeInstaller {
 
     private static void writeMarker(File marker, File prefix, int toolCount) {
         try (OutputStream out = new FileOutputStream(marker)) {
-            out.write(markerContent(prefix, toolCount).getBytes(Charset.forName("UTF-8")));
+            out.write(markerContent(prefix, toolCount).getBytes(UTF8));
         } catch (IOException e) {
             Log.w(TAG, "cannot write bridge marker " + marker + ": " + e.getMessage());
         }
@@ -259,8 +261,26 @@ public final class ShellBridgeInstaller {
     }
 
     private static void writeScript(File bridge, String script) {
+        byte[] desired = script.getBytes(UTF8);
+        if (bridge.isFile() && bridge.canExecute() && bridge.length() == desired.length) {
+            try (InputStream in = new FileInputStream(bridge)) {
+                byte[] existing = new byte[desired.length];
+                int off = 0;
+                while (off < existing.length) {
+                    int r = in.read(existing, off, existing.length - off);
+                    if (r < 0) {
+                        break;
+                    }
+                    off += r;
+                }
+                if (off == desired.length && Arrays.equals(existing, desired)) {
+                    return;
+                }
+            } catch (IOException ignored) {
+            }
+        }
         try (OutputStream out = new FileOutputStream(bridge)) {
-            out.write(script.getBytes(Charset.forName("UTF-8")));
+            out.write(desired);
         } catch (IOException e) {
             Log.w(TAG, "cannot write bridge " + bridge + ": " + e.getMessage());
             return;

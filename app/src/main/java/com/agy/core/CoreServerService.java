@@ -63,10 +63,13 @@ public final class CoreServerService extends Service {
     }
 
     private void startBackgroundDaemon() {
-        new Thread(() -> {
+        Thread t = new Thread(() -> {
             try {
                 // Give runtime environment a brief moment to stabilize
                 Thread.sleep(1500);
+                if (destroyed) {
+                    return;
+                }
                 File daemonBin = new File(getFilesDir(), "usr/bin/agy-daemon");
                 if (daemonBin.canExecute()) {
                     Log.i(TAG, "Starting autonomous background daemon...");
@@ -79,27 +82,34 @@ public final class CoreServerService extends Service {
             } catch (Exception e) {
                 Log.w(TAG, "Failed to start agy-daemon: " + e.getMessage());
             }
-        }, "AgyDaemonStarter").start();
+        }, "AgyDaemonStarter");
+        t.setDaemon(true);
+        t.start();
     }
 
-    private void stopBackgroundDaemon() {
-        try {
-            File daemonBin = new File(getFilesDir(), "usr/bin/agy-daemon");
-            if (daemonBin.canExecute()) {
-                Log.i(TAG, "Stopping autonomous background daemon...");
-                ProcessBuilder pb = new ProcessBuilder(daemonBin.getAbsolutePath(), "stop");
-                pb.directory(getFilesDir());
-                pb.environment().put("PATH", getFilesDir().getAbsolutePath() + "/usr/bin:" + System.getenv("PATH"));
-                pb.environment().put("HOME", getFilesDir().getAbsolutePath());
-                Process p = pb.start();
-                if (!p.waitFor(1500, TimeUnit.MILLISECONDS)) {
-                    Log.w(TAG, "agy-daemon stop timed out after 1500ms; destroying forcibly");
-                    p.destroyForcibly();
+    private void stopBackgroundDaemonAsync() {
+        final File filesDir = getFilesDir();
+        Thread t = new Thread(() -> {
+            try {
+                File daemonBin = new File(filesDir, "usr/bin/agy-daemon");
+                if (daemonBin.canExecute()) {
+                    Log.i(TAG, "Stopping autonomous background daemon...");
+                    ProcessBuilder pb = new ProcessBuilder(daemonBin.getAbsolutePath(), "stop");
+                    pb.directory(filesDir);
+                    pb.environment().put("PATH", filesDir.getAbsolutePath() + "/usr/bin:" + System.getenv("PATH"));
+                    pb.environment().put("HOME", filesDir.getAbsolutePath());
+                    Process p = pb.start();
+                    if (!p.waitFor(1500, TimeUnit.MILLISECONDS)) {
+                        Log.w(TAG, "agy-daemon stop timed out after 1500ms; destroying forcibly");
+                        p.destroyForcibly();
+                    }
                 }
+            } catch (Exception e) {
+                Log.w(TAG, "Failed to stop agy-daemon: " + e.getMessage());
             }
-        } catch (Exception e) {
-            Log.w(TAG, "Failed to stop agy-daemon: " + e.getMessage());
-        }
+        }, "AgyDaemonStopper");
+        t.setDaemon(true);
+        t.start();
     }
 
     private void onSupervisorTerminated() {
@@ -114,6 +124,7 @@ public final class CoreServerService extends Service {
                 if (CoreRuntimeState.lastError == null) {
                     CoreRuntimeState.lastError = "核心監控程序意外停止";
                 }
+                CoreRuntimeState.notifyStateChanged();
                 if (wakeLock != null) {
                     wakeLock.release();
                 }
@@ -131,11 +142,11 @@ public final class CoreServerService extends Service {
 
     @Override
     public void onDestroy() {
-        stopBackgroundDaemon();
+        destroyed = true;
+        stopBackgroundDaemonAsync();
         if (gatewayServer != null) {
             gatewayServer.stop();
         }
-        destroyed = true;
         mainHandler.removeCallbacksAndMessages(null);
         // Intentional stop: the watchdog must not treat the exit as a crash.
         if (supervisor != null) {

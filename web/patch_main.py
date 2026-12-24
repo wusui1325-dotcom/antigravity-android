@@ -13,7 +13,7 @@ Applies three surgical patches to the staged web/generated/main.js:
      - Enter 鍵換行（防誤送） (ag_enter_newline, default true)
 
 Safe, idempotent, and resilient to minifier symbol renames across official
-Antigravity updates.
+Antigravity updates (v2.41.x - v2.43.x+).
 """
 
 import os
@@ -26,16 +26,21 @@ def patch_force_i18n(content):
         print("[web-patch] i18n force-enable already present")
         return content, True
 
-    # Matches official v2.41.1+ async function MQe(a,b){... "enable-i18n" ... finally{d()}}
+    # Matches official v2.41.1+ and v2.43.1+ async gate functions:
+    # - v2.41.x: async function MQe(a,b){... return Oj(c,"enable-i18n")}finally{d()}}
+    # - v2.43.x: async function s7e(a,b,c){... return a.getExperimentEnabled("enable-i18n")}finally{d()}}
     pat = re.compile(
         r'async function ([A-Za-z0-9_$]+)\([^)]*\)\{'
-        r'[^;]{0,600}"enable-i18n"[\s\S]{0,900}?'
-        r'return [A-Za-z0-9_$]+\([^,]+,"enable-i18n"\)\}finally\{[^}]*\}\}'
+        r'[\s\S]{0,900}?'
+        r'return (?:[A-Za-z0-9_$]+\([^,]+,"enable-i18n"\)|[A-Za-z0-9_$]+\.getExperimentEnabled\("enable-i18n"\))\}'
+        r'finally\{[^}]*\}\}'
     )
     m = pat.search(content)
     if not m:
-        # Fallback: replace any direct Oj(x,"enable-i18n") call
-        fallback_pat = re.compile(r'return ([A-Za-z0-9_$]+)\(([A-Za-z0-9_$]+),"enable-i18n"\)')
+        # Fallback: replace any direct Oj(x,"enable-i18n") or x.getExperimentEnabled("enable-i18n") call
+        fallback_pat = re.compile(
+            r'return (?:[A-Za-z0-9_$]+\([A-Za-z0-9_$]+,"enable-i18n"\)|[A-Za-z0-9_$]+\.getExperimentEnabled\("enable-i18n"\))'
+        )
         if fallback_pat.search(content):
             content = fallback_pat.sub("return /*ag_i18n_forced*/!0", content)
             print("[web-patch] Force-enabled i18n via fallback flag replacement")
@@ -88,13 +93,15 @@ def patch_appearance_toggles(content):
         print("[web-patch] Appearance toggles already present in main.js")
         return content, True
 
-    # Detect setting row component (cU) and switch component (fU) dynamically
+    # Detect setting row component (cU / wW) and switch component (fU) dynamically.
+    # v2.43.1+ added optional destructured props like `leftElement:c,` between description and rightElement.
     item_comp = "cU"
     switch_comp = "fU"
     react_id = "H"
 
     item_m = re.search(
-        r'var ([A-Za-z0-9_$]+)=\(\{label:[A-Za-z0-9_$]+,description:[A-Za-z0-9_$]+,rightElement:',
+        r'var ([A-Za-z0-9_$]+)=\(\{label:[A-Za-z0-9_$]+,description:[A-Za-z0-9_$]+,'
+        r'(?:[A-Za-z0-9_$]+:[A-Za-z0-9_$]+,){0,4}rightElement:',
         content,
     )
     if item_m:
@@ -108,41 +115,59 @@ def patch_appearance_toggles(content):
         react_id = sw_m.group(1)
         switch_comp = sw_m.group(2)
 
+    def build_hooks_and_toggles(rid):
+        state_hooks = (
+            f"var [isDesktop,setIsDesktop]=(0,{rid}.useState)(()=>{{"
+            "try{if(window.Android&&typeof window.Android.isDesktopMode==='function')return window.Android.isDesktopMode();"
+            "var s=localStorage.getItem('ag_desktop_mode');return s===null?!1:s==='true'}catch(_){return !1}});"
+            f"var onDesktopToggle=(0,{rid}.useCallback)(v=>{{"
+            "setIsDesktop(v);try{localStorage.setItem('ag_desktop_mode',String(v));"
+            "if(window.Android&&typeof window.Android.setDesktopMode==='function')window.Android.setDesktopMode(v)}catch(_){}},[]);"
+            f"var [enterNewline,setEnterNewline]=(0,{rid}.useState)(()=>{{"
+            "try{var s=localStorage.getItem('ag_enter_newline');return s===null?!0:s==='true'}catch(_){return !0}});"
+            f"var onEnterNewlineToggle=(0,{rid}.useCallback)(v=>{{"
+            "setEnterNewline(v);window.__AG_ENTER_NEWLINE__=v;"
+            "try{localStorage.setItem('ag_enter_newline',String(v))}catch(_){}},[]);"
+        )
+        toggles_jsx = (
+            f'{rid}.createElement({item_comp},{{label:"Enter \\u9375\\u63db\\u884c\\uff08\\u9632\\u8aa4\\u9001\\uff09",'
+            f'description:"\\u6309\\u4e0b Enter \\u6642\\u63d2\\u5165\\u63db\\u884c\\u800c\\u975e\\u7acb\\u5373\\u9001\\u51fa\\u8a0a\\u606f\\uff08\\u4f7f\\u7528\\u9001\\u51fa\\u6309\\u9215\\u6216 Ctrl/Cmd+Enter \\u9001\\u51fa\\uff09",'
+            f'rightElement:{rid}.createElement({switch_comp},{{checked:enterNewline,onCheckedChange:onEnterNewlineToggle}})}}),'
+            f'{rid}.createElement({item_comp},{{label:"\\u684c\\u9762\\u6a21\\u5f0f",'
+            f'description:"\\u4f7f\\u7528\\u684c\\u9762\\u7248\\u6aa2\\u8996\\u8207 User-Agent \\u986f\\u793a\\u5de5\\u4f5c\\u5340",'
+            f'rightElement:{rid}.createElement({switch_comp},{{checked:isDesktop,onCheckedChange:onDesktopToggle}})}}),'
+        )
+        return state_hooks, toggles_jsx
+
     # Strategy A: Official v2.41.1+ i18n-based Appearance block (id:"theme")
     # Locate: return H.createElement(H.Fragment,null,H.createElement(dU,{title:R,id:"theme"},H.createElement(bU,null,
     theme_block_pat = re.compile(
         r'(return\s+([A-Za-z0-9_$]+)\.createElement\(\2\.Fragment,null,'
-        r'\2\.createElement\([A-Za-z0-9_$]+,\{title:[A-Za-z0-9_$]+,id:"theme"\},'
+        r'\2\.createElement\([A-Za-z0-9_$]+,\{[^}]{0,120}id:"theme"[^}]{0,120}\},'
         r'\2\.createElement\([A-Za-z0-9_$]+,null,)'
     )
     tb_match = theme_block_pat.search(content)
 
     if tb_match:
         react_id = tb_match.group(2)
-        state_hooks = (
-            f"var [isDesktop,setIsDesktop]=(0,{react_id}.useState)(()=>{{"
-            "try{if(window.Android&&typeof window.Android.isDesktopMode==='function')return window.Android.isDesktopMode();"
-            "var s=localStorage.getItem('ag_desktop_mode');return s===null?!1:s==='true'}catch(_){return !1}});"
-            f"var onDesktopToggle=(0,{react_id}.useCallback)(v=>{{"
-            "setIsDesktop(v);try{localStorage.setItem('ag_desktop_mode',String(v));"
-            "if(window.Android&&typeof window.Android.setDesktopMode==='function')window.Android.setDesktopMode(v)}catch(_){}},[]);"
-            f"var [enterNewline,setEnterNewline]=(0,{react_id}.useState)(()=>{{"
-            "try{var s=localStorage.getItem('ag_enter_newline');return s===null?!0:s==='true'}catch(_){return !0}});"
-            f"var onEnterNewlineToggle=(0,{react_id}.useCallback)(v=>{{"
-            "setEnterNewline(v);window.__AG_ENTER_NEWLINE__=v;"
-            "try{localStorage.setItem('ag_enter_newline',String(v))}catch(_){}},[]);"
-        )
-        toggles_jsx = (
-            f'{react_id}.createElement({item_comp},{{label:"Enter \\u9375\\u63db\\u884c\\uff08\\u9632\\u8aa4\\u9001\\uff09",'
-            f'description:"\\u6309\\u4e0b Enter \\u6642\\u63d2\\u5165\\u63db\\u884c\\u800c\\u975e\\u7acb\\u5373\\u9001\\u51fa\\u8a0a\\u606f\\uff08\\u4f7f\\u7528\\u9001\\u51fa\\u6309\\u9215\\u6216 Ctrl/Cmd+Enter \\u9001\\u51fa\\uff09",'
-            f'rightElement:{react_id}.createElement({switch_comp},{{checked:enterNewline,onCheckedChange:onEnterNewlineToggle}})}}),'
-            f'{react_id}.createElement({item_comp},{{label:"\\u684c\\u9762\\u6a21\\u5f0f",'
-            f'description:"\\u4f7f\\u7528\\u684c\\u9762\\u7248\\u6aa2\\u8996\\u8207 User-Agent \\u986f\\u793a\\u5de5\\u4f5c\\u5340",'
-            f'rightElement:{react_id}.createElement({switch_comp},{{checked:isDesktop,onCheckedChange:onDesktopToggle}})}}),'
-        )
+        state_hooks, toggles_jsx = build_hooks_and_toggles(react_id)
         replacement = state_hooks + tb_match.group(1) + toggles_jsx
         content = content[:tb_match.start()] + replacement + content[tb_match.end():]
         print(f"[web-patch] Injected Desktop Mode & Enter-Newline toggles into Appearance settings (item={item_comp}, switch={switch_comp})")
+        return content, True
+
+    # Strategy A2: Direct id:"theme" container without Fragment wrapper (v2.43.x+ resilience)
+    theme_direct_pat = re.compile(
+        r'(return\s+([A-Za-z0-9_$]+)\.createElement\([A-Za-z0-9_$]+,\{[^}]{0,120}id:"theme"[^}]{0,120}\},'
+        r'\2\.createElement\([A-Za-z0-9_$]+,(?:null|\{[^}]{0,80}\}),)'
+    )
+    td_match = theme_direct_pat.search(content)
+    if td_match:
+        react_id = td_match.group(2)
+        state_hooks, toggles_jsx = build_hooks_and_toggles(react_id)
+        replacement = state_hooks + td_match.group(1) + toggles_jsx
+        content = content[:td_match.start()] + replacement + content[td_match.end():]
+        print(f"[web-patch] Injected Desktop Mode & Enter-Newline toggles via direct theme block (item={item_comp}, switch={switch_comp})")
         return content, True
 
     # Strategy B: Legacy fallback for older main.js ({label:"Theme"})

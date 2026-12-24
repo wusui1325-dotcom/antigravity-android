@@ -7,6 +7,8 @@ import com.agy.util.CoreUrl;
 import com.agy.util.ProcessUtils;
 
 import java.io.InputStream;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.net.URL;
 import java.security.MessageDigest;
 import java.security.cert.Certificate;
@@ -19,19 +21,38 @@ public final class CoreReadyProbe {
 
     private static final String TAG = "CoreReadyProbe";
     public static final long READY_TIMEOUT_MS = 60000;
-    /** Re-probe gap while the core boots (fast loopback polling). */
-    private static final long RETRY_SLEEP_MS = 25;
+    /** Fast loopback TCP poll gap while the core process is still binding its port. */
+    private static final long TCP_RETRY_SLEEP_MS = 15;
+    /** Re-probe gap once TCP is up and TLS/HTTP is initializing. */
+    private static final long TLS_RETRY_SLEEP_MS = 25;
     private static volatile byte[] expectedCertDigest;
 
     private CoreReadyProbe() {
     }
 
+    /** Pre-computes the bundled core cert SHA-256 so the first ready probe pays zero I/O. */
+    public static void warmUpCertDigest(Context context) {
+        if (context == null || expectedCertDigest != null) {
+            return;
+        }
+        try {
+            expectedCertDigest(context);
+        } catch (Exception ignored) {
+        }
+    }
+
     public static boolean probeOnce(Context context, int port) {
+        if (context == null) {
+            return false;
+        }
+        // Fast non-TLS loopback check avoids spinning up full SSL handshakes while
+        // the Go core binary is still loading before binding its listening socket.
+        if (!isTcpPortOpen(port)) {
+            ProcessUtils.sleep(TCP_RETRY_SLEEP_MS);
+            return false;
+        }
         HttpsURLConnection connection = null;
         try {
-            if (context == null) {
-                return false;
-            }
             URL url = new URL(CoreUrl.startUrl(port));
             connection = (HttpsURLConnection) url.openConnection();
             connection.setConnectTimeout(400);
@@ -43,22 +64,37 @@ public final class CoreReadyProbe {
 
             int responseCode = connection.getResponseCode();
             if (responseCode < 100 || responseCode > 599) {
+                ProcessUtils.sleep(TLS_RETRY_SLEEP_MS);
                 return false;
             }
             Certificate[] chain = connection.getServerCertificates();
             if (chain.length == 0 || !(chain[0] instanceof X509Certificate)) {
+                ProcessUtils.sleep(TLS_RETRY_SLEEP_MS);
                 return false;
             }
             byte[] expected = expectedCertDigest(context);
             byte[] actual = sha256(chain[0].getEncoded());
-            return expected != null && MessageDigest.isEqual(expected, actual);
+            boolean matched = expected != null && MessageDigest.isEqual(expected, actual);
+            if (!matched) {
+                ProcessUtils.sleep(TLS_RETRY_SLEEP_MS);
+            }
+            return matched;
         } catch (Exception notReadyOrUntrusted) {
-            ProcessUtils.sleep(RETRY_SLEEP_MS);
+            ProcessUtils.sleep(TLS_RETRY_SLEEP_MS);
             return false;
         } finally {
             if (connection != null) {
                 connection.disconnect();
             }
+        }
+    }
+
+    private static boolean isTcpPortOpen(int port) {
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress("127.0.0.1", port), 80);
+            return true;
+        } catch (Exception ignored) {
+            return false;
         }
     }
 

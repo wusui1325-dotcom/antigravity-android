@@ -61,6 +61,19 @@ public final class CoreLauncher {
         }
     }
 
+    private static boolean isAllDigits(String s) {
+        if (s == null || s.isEmpty()) {
+            return false;
+        }
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < '0' || c > '9') {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static List<Integer> findOrphanCorePids() {
         List<Integer> result = new ArrayList<>();
         int myPid = android.os.Process.myPid();
@@ -69,9 +82,10 @@ public final class CoreLauncher {
         if (entries == null) {
             return result;
         }
+        byte[] buf = new byte[512];
         for (File entry : entries) {
             String name = entry.getName();
-            if (!name.matches("\\d+")) {
+            if (!isAllDigits(name)) {
                 continue;
             }
             try {
@@ -83,7 +97,6 @@ public final class CoreLauncher {
                 if (!cmdlineFile.canRead()) {
                     continue;
                 }
-                byte[] buf = new byte[512];
                 int n;
                 try (FileInputStream fis = new FileInputStream(cmdlineFile)) {
                     n = fis.read(buf);

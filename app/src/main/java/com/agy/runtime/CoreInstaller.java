@@ -60,14 +60,14 @@ public final class CoreInstaller {
         rm.writeNetworkConfig();
         rm.startNetworkMonitor();
         OnboardingSeeder.seed(ctx, rm.getAppDataDir(), rm.getProjectsDir());
-        // Always ensure fallback shells and open-url shims are installed
-        // in runtime/bin immediately regardless of whether the bionic prefix is extracted.
-        ShellBridgeInstaller.installFallbackBridges(rm.getBinDir(), ctx);
-        ShellBridgeInstaller.installOpenUrlShims(rm.getBinDir(), ctx);
-        // If the env prefix survived a previous launch, its bridges are cheap to
-        // (re)write now. A fresh env install rewrites them when it finishes.
+        // If the env prefix survived a previous launch, ShellBridgeInstaller.install()
+        // already ensures fallback bridges & open-url shims in one pass (avoiding
+        // duplicate shim writes on every warm launch).
         if (EnvInstaller.isInstalled(ctx)) {
             ShellBridgeInstaller.install(rm);
+        } else {
+            ShellBridgeInstaller.installFallbackBridges(rm.getBinDir(), ctx);
+            ShellBridgeInstaller.installOpenUrlShims(rm.getBinDir(), ctx);
         }
     }
 

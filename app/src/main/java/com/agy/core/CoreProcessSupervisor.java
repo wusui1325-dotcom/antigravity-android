@@ -61,6 +61,7 @@ public final class CoreProcessSupervisor {
 
     private void runCore() {
         try {
+            CoreReadyProbe.warmUpCertDigest(appContext);
             runCoreLoop();
         } finally {
             if (!stopping && terminalListener != null) {
@@ -97,6 +98,7 @@ public final class CoreProcessSupervisor {
                         CoreRuntimeState.lastError =
                                 "核心服務未能在 " + (CoreReadyProbe.READY_TIMEOUT_MS / 1000) + " 秒內就緒";
                         CoreLogWriter.writeLine(log, CoreRuntimeState.lastError);
+                        CoreRuntimeState.notifyStateChanged();
                     }
                     destroy(proc);
                     break;
@@ -125,6 +127,7 @@ public final class CoreProcessSupervisor {
                             + " 次，已停止自動重啟（結束碼 " + code + "）"
                             + (tail.isEmpty() ? "" : "\n--- core.log tail ---\n" + tail);
                     CoreLogWriter.writeLine(log, CoreRuntimeState.lastError);
+                    CoreRuntimeState.notifyStateChanged();
                     com.agy.log.CrashRecorder.recordCrash(appContext, code, System.currentTimeMillis() - readyAt, CoreRuntimeState.lastError, logBuffer);
                     break;
                 }
@@ -136,6 +139,7 @@ public final class CoreProcessSupervisor {
                         + (tail.isEmpty() ? "" : "\n--- core.log tail ---\n" + tail);
                 Log.w(TAG, CoreRuntimeState.lastError);
                 CoreLogWriter.writeLine(log, CoreRuntimeState.lastError);
+                CoreRuntimeState.notifyStateChanged();
                 com.agy.log.CrashRecorder.recordCrash(appContext, code, System.currentTimeMillis() - readyAt, CoreRuntimeState.lastError, logBuffer);
                 CoreLogWriter.closeQuietly(log);
                 log = null;
@@ -147,6 +151,7 @@ public final class CoreProcessSupervisor {
                 Log.e(TAG, "core start failed", e);
                 CoreRuntimeState.lastError = ErrorText.describe(e);
                 CoreLogWriter.writeLine(log, "core start failed: " + CoreRuntimeState.lastError);
+                CoreRuntimeState.notifyStateChanged();
                 // install/launch failure: fail-closed, user retries from the splash.
                 break;
             } finally {
@@ -170,6 +175,7 @@ public final class CoreProcessSupervisor {
                 CoreRuntimeState.lastError = "核心服務在就緒前即已結束（結束碼 " + code + "）"
                         + (lastLogs.isEmpty() ? "" : "\n--- core.log tail ---\n" + lastLogs);
                 CoreLogWriter.writeLine(log, CoreRuntimeState.lastError);
+                CoreRuntimeState.notifyStateChanged();
                 return false;
             }
             if (CoreReadyProbe.probeOnce(appContext, port)) {
@@ -177,6 +183,7 @@ public final class CoreProcessSupervisor {
                 CoreRuntimeState.lastError = null;
                 CoreRuntimeState.restarting = false;
                 CoreRuntimeState.readyGeneration++;
+                CoreRuntimeState.notifyStateChanged();
                 String readyStatus = "core ready on 127.0.0.1:" + port;
                 Log.i(TAG, readyStatus);
                 CoreLogWriter.writeLine(log, readyStatus);

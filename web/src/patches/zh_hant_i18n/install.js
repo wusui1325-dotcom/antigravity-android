@@ -6,8 +6,9 @@
  *    before main.js initializes its i18n loader.
  * 2. Runs a lightweight, requestAnimationFrame-batched MutationObserver that
  *    translates any remaining hardcoded English UI labels, buttons, placeholders,
- *    and aria-labels that bypass chrome.i18n.getMessage, while strictly skipping
- *    code blocks, editors, terminal output, and user-editable areas.
+ *    and aria-labels that bypass chrome.i18n.getMessage, while strictly pruning
+ *    code blocks, editors, terminal output, and user-editable subtrees via
+ *    TreeWalker NodeFilter.FILTER_REJECT.
  */
 (function () {
   var global = typeof window !== 'undefined' ? window : globalThis;
@@ -156,25 +157,41 @@
     NOSCRIPT: 1, SVG: 1, MATH: 1, KBD: 1, SAMP: 1, VAR: 1
   };
 
+  function isSkippedElement(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (SKIP_TAGS[el.tagName]) return true;
+    if (el.isContentEditable) return true;
+    var cls = el.className;
+    if (typeof cls === 'string' && cls.length > 0 && (
+      cls.indexOf('monaco-editor') !== -1 ||
+      cls.indexOf('cm-editor') !== -1 ||
+      cls.indexOf('xterm') !== -1 ||
+      cls.indexOf('prism-code') !== -1 ||
+      cls.indexOf('diff-line') !== -1
+    )) {
+      return true;
+    }
+    return false;
+  }
+
   function isSkippedNode(node) {
     var el = node.nodeType === 1 ? node : node.parentElement;
     while (el && el !== doc.body) {
-      if (SKIP_TAGS[el.tagName]) return true;
-      if (el.isContentEditable) return true;
-      var cls = el.className;
-      if (typeof cls === 'string' && (
-        cls.indexOf('monaco-editor') !== -1 ||
-        cls.indexOf('cm-editor') !== -1 ||
-        cls.indexOf('xterm') !== -1 ||
-        cls.indexOf('prism-code') !== -1 ||
-        cls.indexOf('diff-line') !== -1
-      )) {
-        return true;
-      }
+      if (isSkippedElement(el)) return true;
       el = el.parentElement;
     }
     return false;
   }
+
+  var WALKER_FILTER = {
+    acceptNode: function (node) {
+      if (node.nodeType === 1) {
+        // FILTER_REJECT (2) prunes the entire subtree (code/terminal/editor/SVG)
+        return isSkippedElement(node) ? 2 : 1;
+      }
+      return 1;
+    }
+  };
 
   function translateElementAttrs(el) {
     if (!el || el.nodeType !== 1 || SKIP_TAGS[el.tagName]) return;
@@ -202,18 +219,16 @@
     if (root.nodeType !== 1) return;
     translateElementAttrs(root);
 
-    var walker = doc.createTreeWalker(root, 5 /* SHOW_ELEMENT | SHOW_TEXT */);
+    var walker = doc.createTreeWalker(root, 5 /* SHOW_ELEMENT | SHOW_TEXT */, WALKER_FILTER);
     var cur = walker.nextNode();
     while (cur) {
       if (cur.nodeType === 1) {
-        if (!SKIP_TAGS[cur.tagName] && !cur.isContentEditable) {
-          translateElementAttrs(cur);
-        }
+        translateElementAttrs(cur);
       } else if (cur.nodeType === 3) {
         var text = cur.nodeValue;
         if (text) {
           var t = text.trim();
-          if (t && Object.prototype.hasOwnProperty.call(EXACT_MAP, t) && !isSkippedNode(cur)) {
+          if (t && Object.prototype.hasOwnProperty.call(EXACT_MAP, t)) {
             cur.nodeValue = text.replace(t, EXACT_MAP[t]);
           }
         }
@@ -234,7 +249,7 @@
   }
 
   function schedule(node) {
-    if (!node) return;
+    if (!node || isSkippedNode(node)) return;
     pending.add(node);
     if (!rafScheduled) {
       rafScheduled = true;

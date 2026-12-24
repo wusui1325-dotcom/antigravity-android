@@ -14,6 +14,7 @@ import android.webkit.MimeTypeMap;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
+import java.util.Locale;
 
 /**
  * Lightweight, zero-dependency ContentProvider for sharing files securely
@@ -50,7 +51,10 @@ public class AppFileProvider extends ContentProvider {
         String name = file.getName();
         int lastDot = name.lastIndexOf('.');
         if (lastDot >= 0) {
-            String extension = name.substring(lastDot + 1).toLowerCase();
+            String extension = name.substring(lastDot + 1).toLowerCase(Locale.US);
+            if ("apk".equals(extension)) {
+                return "application/vnd.android.package-archive";
+            }
             String mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
             if (mime != null) {
                 return mime;

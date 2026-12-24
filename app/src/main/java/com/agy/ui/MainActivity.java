@@ -10,10 +10,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
-import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
-import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -27,7 +25,6 @@ import com.agy.bridge.AndroidBridge;
 import com.agy.core.CoreRuntimeState;
 import com.agy.core.CoreServiceLauncher;
 import com.agy.oauth.OAuthManager;
-import com.agy.oauth.OAuthTokenStore;
 import com.agy.runtime.RuntimeManager;
 import com.agy.shell.ShizukuBridge;
 import com.agy.theme.ThemeManager;
@@ -38,13 +35,14 @@ import com.agy.ui.splash.SplashController;
 import com.agy.ui.webview.AgyWebChromeClient;
 import com.agy.ui.webview.DesktopModePrefs;
 import com.agy.ui.webview.WebViewHost;
+import com.agy.update.AppUpdater;
 import com.agy.util.SensitiveDataRedactor;
 import com.agy.util.ViewParams;
 
 /**
- * Activity host: builds the WebView, starts CoreServerService, shows the
- * three-dot splash until the core UI has rendered, and wires theming/OAuth.
- * All logic lives in the helper classes; this only wires them and polls.
+ * Activity host: starts CoreServerService early to overlap core boot with
+ * WebView initialization, shows a native splash until the UI paints, wires
+ * theming/OAuth, and triggers automatic background AGY update checks on launch.
  */
 public class MainActivity extends Activity
         implements WebViewHost.Listener, AgyWebChromeClient.FileChooserCallback {
@@ -53,8 +51,9 @@ public class MainActivity extends Activity
     private static final int REQUEST_STORAGE = 100;
     private static final int REQUEST_FILE_CHOOSER = 1002;
     private static final long SPLASH_TIMEOUT_MS = 60000;
-    private static final long POLL_STARTUP_INTERVAL_MS = 50;
-    private static final long POLL_READY_INTERVAL_MS = 1000;
+    private static final long POLL_STARTUP_INTERVAL_MS = 100;
+    private static final long POLL_READY_INTERVAL_MS = 2500;
+    private static final long UPDATE_CHECK_DELAY_MS = 1500;
 
     public static volatile MainActivity activeActivity;
 
@@ -76,9 +75,33 @@ public class MainActivity extends Activity
 
     private final Handler handler = new Handler(Looper.getMainLooper());
 
+    private final Runnable splashWatchdog = new Runnable() {
+        @Override
+        public void run() {
+            if (appLoaded && splash != null && !splash.isFatalShown()) {
+                Log.w(TAG, "watchdog: auto-dismissing splash after timeout");
+                dismissSplash();
+            }
+        }
+    };
+
+    private final CoreRuntimeState.StateListener coreStateListener = new CoreRuntimeState.StateListener() {
+        @Override
+        public void onCoreStateChanged() {
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (!isFinishing() && !isDestroyed()) {
+                        watchCore();
+                    }
+                }
+            });
+        }
+    };
+
     /**
-     * Runs for the whole activity life: it drives the splash, loads the app on
-     * ready, and keeps watching for a post-ready core death.
+     * Runs for the whole activity life as a lightweight safety heartbeat
+     * alongside the immediate event-driven {@link #coreStateListener}.
      */
     private final Runnable pollServer = new Runnable() {
         @Override
@@ -92,6 +115,9 @@ public class MainActivity extends Activity
     };
 
     private void watchCore() {
+        if (splash == null) {
+            return;
+        }
         String error = CoreRuntimeState.lastError;
         if (error != null) {
             if (CoreRuntimeState.restarting) {
@@ -111,15 +137,8 @@ public class MainActivity extends Activity
                     splash.showLoading();
                 }
                 webViewHost.loadApp();
-                handler.postDelayed(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (appLoaded && !splash.isFatalShown()) {
-                            Log.w(TAG, "watchdog: auto-dismissing splash after timeout");
-                            dismissSplash();
-                        }
-                    }
-                }, 10000);
+                handler.removeCallbacks(splashWatchdog);
+                handler.postDelayed(splashWatchdog, 10000);
             }
             return;
         }
@@ -139,6 +158,9 @@ public class MainActivity extends Activity
         themeManager = new ThemeManager(this);
         themeManager.applyToActivity(this);
 
+        // Start core service immediately so the Go language_server boots in
+        // parallel while the main thread initializes Chromium WebView.
+        startCoreService();
 
         oauthManager = new OAuthManager();
         runtimeManager = new RuntimeManager(this);
@@ -162,27 +184,48 @@ public class MainActivity extends Activity
         splash.installExitAnimation(this);
 
         splashDeadline = System.currentTimeMillis() + SPLASH_TIMEOUT_MS;
+        CoreRuntimeState.addListener(coreStateListener);
         requestStoragePermissions();
 
-        startCoreService();
+        // Check & auto-download AGY updates on every app launch without competing
+        // with initial startup CPU/disk I/O.
+        handler.postDelayed(new Runnable() {
+            @Override
+            public void run() {
+                if (!isFinishing() && !isDestroyed()) {
+                    AppUpdater.checkOnLaunch(MainActivity.this);
+                }
+            }
+        }, UPDATE_CHECK_DELAY_MS);
     }
 
     private void startCoreService() {
         try {
             CoreServiceLauncher.start(this);
         } catch (Exception e) {
-            showFatalError("無法啟動核心服務："
-                    + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
+            final String msg = "無法啟動核心服務："
+                    + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+            handler.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (splash != null) {
+                        showFatalError(msg);
+                    }
+                }
+            });
         }
     }
 
     /** Keep the splash visible and replace it with a readable failure message. */
     public void showFatalError(String message) {
-        splash.showFatalError(message);
+        if (splash != null) {
+            splash.showFatalError(message);
+        }
     }
 
     /** Retry re-runs install + start: stop the service, then start it again. */
     private void retryCore() {
+        handler.removeCallbacks(splashWatchdog);
         splash.clearFatal();
         appLoaded = false;
         loadedGeneration = -1;
@@ -211,8 +254,11 @@ public class MainActivity extends Activity
 
     /** Idempotent; called by AndroidBridge.onUiReady() on the main thread. */
     public void dismissSplash() {
-        Log.i(TAG, "dismissSplash: fading out splashView (280ms)");
-        splash.dismiss();
+        handler.removeCallbacks(splashWatchdog);
+        if (splash != null) {
+            Log.i(TAG, "dismissSplash: fading out splashView");
+            splash.dismiss();
+        }
     }
 
     public boolean isDesktopMode() {
@@ -230,10 +276,14 @@ public class MainActivity extends Activity
     @Override
     protected void onDestroy() {
         activityResumed = false;
+        CoreRuntimeState.removeListener(coreStateListener);
         if (activeActivity == this) {
             activeActivity = null;
         }
         AppLifecycle.destroy(handler);
+        if (splash != null) {
+            splash.destroy();
+        }
         if (androidBridge != null) {
             androidBridge.setActivity(null);
         }
@@ -304,6 +354,7 @@ public class MainActivity extends Activity
             AppLifecycle.resume(webViewHost.getWebView());
         }
         refreshTheme();
+        AppUpdater.onActivityResumed(this);
         handler.removeCallbacks(pollServer);
         handler.post(pollServer);
     }
@@ -313,7 +364,7 @@ public class MainActivity extends Activity
         if (themeManager != null) {
             com.agy.theme.LauncherIconSwitcher.scheduleSwitch(themeManager.isDark());
         }
-        if (webViewHost != null && webViewHost.getWebView() != null) {
+        if (appLoaded && webViewHost != null && webViewHost.getWebView() != null) {
             String resolved = themeManager != null ? themeManager.getTheme() : "light";
             webViewHost.getWebView().evaluateJavascript(
                     "window.__AG_RESOLVED_THEME__='" + resolved + "'; window.__agOnSystemThemeChanged && window.__agOnSystemThemeChanged();", null);

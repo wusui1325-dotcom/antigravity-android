@@ -4,13 +4,14 @@ import android.util.Log;
 
 import com.agy.util.SensitiveDataRedactor;
 
+import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.nio.charset.Charset;
 
-/** Appends core stdout to files/logs/core.log. */
+/** Thread-safe writer that appends core stdout to files/logs/core.log. */
 public final class CoreLogWriter {
 
     private static final String TAG = "CoreLogWriter";
@@ -22,8 +23,11 @@ public final class CoreLogWriter {
         try {
             File dir = new File(filesDir, "logs");
             dir.mkdirs();
-            return new OutputStreamWriter(new FileOutputStream(new File(dir, "core.log"), false),
-                    Charset.forName("UTF-8"));
+            return new BufferedWriter(
+                    new OutputStreamWriter(
+                            new FileOutputStream(new File(dir, "core.log"), false),
+                            Charset.forName("UTF-8")),
+                    8192);
         } catch (Exception e) {
             Log.w(TAG, "cannot open core log", e);
             return null;
@@ -34,19 +38,23 @@ public final class CoreLogWriter {
         if (log == null || line == null) {
             return;
         }
-        try {
-            log.write(SensitiveDataRedactor.redactLine(line));
-            log.write('\n');
-            log.flush();
-        } catch (Exception ignored) {
+        synchronized (log) {
+            try {
+                log.write(SensitiveDataRedactor.redactLine(line));
+                log.write('\n');
+                log.flush();
+            } catch (Exception ignored) {
+            }
         }
     }
 
     public static void closeQuietly(Writer writer) {
         if (writer != null) {
-            try {
-                writer.close();
-            } catch (Exception ignored) {
+            synchronized (writer) {
+                try {
+                    writer.close();
+                } catch (Exception ignored) {
+                }
             }
         }
     }
