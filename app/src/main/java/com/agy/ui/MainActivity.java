@@ -35,7 +35,7 @@ import com.agy.ui.splash.SplashController;
 import com.agy.ui.webview.AgyWebChromeClient;
 import com.agy.ui.webview.DesktopModePrefs;
 import com.agy.ui.webview.WebViewHost;
-import com.agy.update.AppUpdater;
+import com.agy.update.CoreUpdater;
 import com.agy.util.SensitiveDataRedactor;
 import com.agy.util.ViewParams;
 
@@ -135,6 +135,7 @@ public class MainActivity extends Activity
                 splash.clearFatal();
                 if (generation > 1) {
                     splash.showLoading();
+                    webViewHost.freeMemory();
                 }
                 webViewHost.loadApp();
                 handler.removeCallbacks(splashWatchdog);
@@ -193,7 +194,7 @@ public class MainActivity extends Activity
             @Override
             public void run() {
                 if (!isFinishing() && !isDestroyed()) {
-                    AppUpdater.checkOnLaunch(MainActivity.this);
+                    CoreUpdater.checkOnLaunch(MainActivity.this);
                 }
             }
         }, UPDATE_CHECK_DELAY_MS);
@@ -354,7 +355,6 @@ public class MainActivity extends Activity
             AppLifecycle.resume(webViewHost.getWebView());
         }
         refreshTheme();
-        AppUpdater.onActivityResumed(this);
         handler.removeCallbacks(pollServer);
         handler.post(pollServer);
     }

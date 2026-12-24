@@ -3,7 +3,9 @@ package com.agy.runtime;
 import android.content.Context;
 import android.util.Log;
 
+import com.agy.BuildConfig;
 import com.agy.install.EnvInstaller;
+import com.agy.update.CoreUpdater;
 import com.agy.util.AssetUnpacker;
 import com.agy.util.FileModeUtil;
 
@@ -21,8 +23,9 @@ public final class CoreInstaller {
     public static void installCore(RuntimeManager rm) {
         Context ctx = rm.appContext();
         File runtimeDir = rm.getRuntimeDir();
+        boolean hotUpdatedCore = hasNewerHotUpdatedCore(rm);
         String expectedHash = getAssetManifestHash(ctx);
-        boolean upToDate = isRuntimeUpToDate(rm, expectedHash);
+        boolean upToDate = hotUpdatedCore || isRuntimeUpToDate(rm, expectedHash);
 
         if (!upToDate) {
             Log.i(TAG, "extracting assets/runtime (first launch or runtime update)");
@@ -42,10 +45,14 @@ public final class CoreInstaller {
                         "runtime integrity check failed: " + manifestError);
             }
             writeMarker(rm.getRuntimeDir(), RuntimePaths.RUNTIME_MARKER, expectedHash);
+            writeMarker(rm.getRuntimeDir(), RuntimePaths.CORE_VERSION_MARKER, BuildConfig.CORE_VERSION);
         } else {
-            Log.i(TAG, "runtime up to date (manifest hash matched); skipping extract");
+            Log.i(TAG, hotUpdatedCore
+                    ? "preserving hot-updated official Google AGY core (v"
+                        + CoreUpdater.getActiveCoreVersion(ctx) + ")"
+                    : "runtime up to date (manifest hash matched); skipping extract");
         }
-        if (!isWebExtracted(rm)) {
+        if (!hotUpdatedCore && !isWebExtracted(rm)) {
             try {
                 AssetUnpacker.unpackTree(ctx.getAssets(), RuntimePaths.WEB_ASSET, rm.getWebDir());
                 writeMarker(rm.getWebDir(), RuntimePaths.WEB_MARKER);
@@ -68,6 +75,31 @@ public final class CoreInstaller {
         } else {
             ShellBridgeInstaller.installFallbackBridges(rm.getBinDir(), ctx);
             ShellBridgeInstaller.installOpenUrlShims(rm.getBinDir(), ctx);
+        }
+    }
+
+    /**
+     * Returns true when a newer official Google AGY core + web bundle was
+     * hot-updated on-device (version > BuildConfig.CORE_VERSION) and all
+     * required binaries/web files are intact, preventing CoreInstaller from
+     * downgrading it back to the older APK-bundled core.
+     */
+    private static boolean hasNewerHotUpdatedCore(RuntimeManager rm) {
+        File coreVerFile = new File(rm.getRuntimeDir(), RuntimePaths.CORE_VERSION_MARKER);
+        File core = new File(rm.getBinDir(), RuntimePaths.CORE_NAME);
+        File loader = new File(rm.getBinDir(), RuntimePaths.LOADER_NAME);
+        File lseCompat = new File(rm.getLibDir(), "liblse_compat.so");
+        File webMain = new File(rm.getWebDir(), "generated/main.js");
+        if (!coreVerFile.isFile() || !core.isFile() || !loader.isFile()
+                || !lseCompat.isFile() || !webMain.isFile()) {
+            return false;
+        }
+        try {
+            String installed = com.agy.util.IoUtil
+                    .readAll(new java.io.FileInputStream(coreVerFile), "UTF-8").trim();
+            return CoreUpdater.compareVersions(installed, BuildConfig.CORE_VERSION) > 0;
+        } catch (Exception e) {
+            return false;
         }
     }
 
@@ -101,7 +133,7 @@ public final class CoreInstaller {
 
     private static boolean isWebExtracted(RuntimeManager rm) {
         File marker = new File(rm.getWebDir(), RuntimePaths.WEB_MARKER);
-        if (!marker.isFile() || !new File(rm.getWebDir(), "main.js").isFile()) {
+        if (!marker.isFile() || !new File(rm.getWebDir(), "generated/main.js").isFile()) {
             return false;
         }
         try {

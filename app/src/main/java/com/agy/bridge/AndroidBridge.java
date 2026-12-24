@@ -7,7 +7,7 @@ import com.agy.runtime.RuntimeManager;
 import com.agy.shell.ShizukuBridge;
 import com.agy.theme.ThemeManager;
 import com.agy.ui.MainActivity;
-import com.agy.update.AppUpdater;
+import com.agy.update.CoreUpdater;
 
 import java.lang.ref.WeakReference;
 import java.nio.charset.Charset;
@@ -66,7 +66,7 @@ public final class AndroidBridge {
     public void checkForUpdates() {
         final MainActivity act = activityRef != null ? activityRef.get() : MainActivity.activeActivity;
         if (act != null) {
-            AppUpdater.checkManually(act);
+            CoreUpdater.checkManually(act);
         }
     }
 

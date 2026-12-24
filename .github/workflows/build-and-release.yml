@@ -105,10 +105,71 @@ jobs:
           python3 tools/apply_zh_tw_overrides.py
           bash build.sh
 
+      - name: Package Hot-Update Google Antigravity Core Bundle
+        run: |
+          python3 - << 'EOF'
+          import hashlib, json, os, zipfile
+
+          core_ver = ""
+          with open("config/app.env", "r", encoding="utf-8") as f:
+              for line in f:
+                  if line.startswith("CORE_VERSION="):
+                      core_ver = line.split("=", 1)[1].strip()
+                      break
+          assert core_ver, "CORE_VERSION not found in config/app.env"
+
+          # Locate staged assets directory produced by build.sh
+          assets_candidates = [
+              "build/staging/assets",
+              "build/assets",
+          ]
+          assets_dir = next((p for p in assets_candidates if os.path.isdir(os.path.join(p, "runtime"))), None)
+          assert assets_dir, f"Staged assets dir not found in {assets_candidates}"
+
+          core_bin = os.path.join(assets_dir, "runtime", "bin", "liblanguage_server.so")
+          manifest_file = os.path.join(assets_dir, "runtime", "manifest.json")
+          web_dir = os.path.join(assets_dir, "web")
+          assert os.path.isfile(core_bin), f"Missing {core_bin}"
+          assert os.path.isdir(web_dir), f"Missing {web_dir}"
+
+          def sha256_file(p):
+              h = hashlib.sha256()
+              with open(p, "rb") as f:
+                  for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                      h.update(chunk)
+              return h.hexdigest()
+
+          core_sha = sha256_file(core_bin)
+          zip_path = os.path.join("dist", "agy-core-update.zip")
+          with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+              zf.write(core_bin, "runtime/bin/liblanguage_server.so")
+              if os.path.isfile(manifest_file):
+                  zf.write(manifest_file, "runtime/manifest.json")
+              for root, _, files in os.walk(web_dir):
+                  for fn in sorted(files):
+                      full = os.path.join(root, fn)
+                      rel = os.path.relpath(full, assets_dir).replace("\\", "/")
+                      zf.write(full, rel)
+
+          zip_sha = sha256_file(zip_path)
+          zip_size = os.path.getsize(zip_path)
+          meta = {
+              "core_version": core_ver,
+              "zip_name": "agy-core-update.zip",
+              "zip_sha256": zip_sha,
+              "zip_size": zip_size,
+              "core_sha256": core_sha,
+          }
+          with open(os.path.join("dist", "agy-core-manifest.json"), "w", encoding="utf-8") as f:
+              json.dump(meta, f, indent=2)
+              f.write("\n")
+          print("[OK] Packaged hot-update core bundle:", meta)
+          EOF
+
       - name: Compute Cryptographic Checksums
         run: |
           cd dist
-          sha256sum antigravity.apk > SHA256SUMS.txt
+          sha256sum antigravity.apk agy-core-update.zip agy-core-manifest.json > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Upload Build Artifacts
@@ -117,6 +178,8 @@ jobs:
           name: antigravity-binaries
           path: |
             dist/antigravity.apk
+            dist/agy-core-update.zip
+            dist/agy-core-manifest.json
             dist/SHA256SUMS.txt
 
       - name: Publish GitHub Release
@@ -130,11 +193,13 @@ jobs:
           make_latest: true
           files: |
             dist/antigravity.apk
+            dist/agy-core-update.zip
+            dist/agy-core-manifest.json
             dist/SHA256SUMS.txt
           body: |
             ### Antigravity for Android（繁體中文全面漢化版）
 
-            - **官方最新核心基底**：升級至官方 Antigravity Linux ARM64 最新核心（含自動追蹤官方更新流程）。
-            - **全面無死角繁體中文漢化**：完整補齊官方 `zh-TW` 語系並強制啟用 i18n、加入執行期 DOM 備援翻譯，並將 Android 原生介面、下載提示、通知與日誌匯出全數漢化。
+            - **官方最新核心基底與免重裝熱更新**：內建原生官方 Google Antigravity Linux ARM64 核心，並支援每次啟動 App 時背景自動檢查與熱更新核心（`agy-core-update.zip`），無需重新安裝 APK。
+            - **全面無死角繁體中文漢化**：完整補齊官方 `zh-TW` 語系並強制啟用 i18n、加入執行期 DOM 備援翻譯（樹狀剪枝最佳化），並將 Android 原生介面、下載提示、通知與日誌匯出全數漢化。
             - **修復 Enter 鍵立即送出問題**：修正 Lexical 編輯器與輸入法組字行為，預設按下 Enter 插入換行，點擊送出按鈕或按 `Ctrl/Cmd+Enter` 送出（可於外觀設定切換）。
-            - **全方位效能優化**：WebView 靜態資源記憶體快取、預載語系檔、`content-visibility: auto` 列表虛擬化、Go 核心動態 `GOMEMLIMIT` / `GOGC=80` 調校與加速冷啟動探測。
+            - **全方位啟動與效能優化**：原生啟動畫面取代第二個 WebView、核心與 WebView 並行啟動、事件驅動 0 ms 喚醒、熱門前端資源記憶體預熱與多執行緒穩定性修復。

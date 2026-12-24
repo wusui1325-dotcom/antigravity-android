@@ -13,6 +13,7 @@ public final class RuntimePaths {
     public static final String SEED_ASSET = RUNTIME_ASSET + "/seed";
     /** Written after runtime extraction + manifest verification. Skips re-extract. */
     public static final String RUNTIME_MARKER = ".installed";
+    public static final String CORE_VERSION_MARKER = ".core_version";
     public static final String WEB_MARKER = ".web_installed";
 
     public static final String BIN_DIR = "runtime/bin";
