@@ -142,9 +142,9 @@ def patch_appearance_toggles(content):
     # Strategy A: Official v2.41.1+ i18n-based Appearance block (id:"theme")
     # Locate: return H.createElement(H.Fragment,null,H.createElement(dU,{title:R,id:"theme"},H.createElement(bU,null,
     theme_block_pat = re.compile(
-        r'(return\s+([A-Za-z0-9_$]+)\.createElement\(\2\.Fragment,null,'
-        r'\2\.createElement\([A-Za-z0-9_$]+,\{[^}]{0,120}id:"theme"[^}]{0,120}\},'
-        r'\2\.createElement\([A-Za-z0-9_$]+,null,)'
+        r'(return\s+([A-Za-z0-9_$]+)\.createElement\(\s*\2\.Fragment\s*,\s*null\s*,\s*'
+        r'\2\.createElement\(\s*[A-Za-z0-9_$]+\s*,\s*\{[^}]{0,120}id:"theme"[^}]{0,120}\}\s*,\s*'
+        r'\2\.createElement\(\s*[A-Za-z0-9_$]+\s*,\s*null\s*,)'
     )
     tb_match = theme_block_pat.search(content)
 
@@ -158,8 +158,8 @@ def patch_appearance_toggles(content):
 
     # Strategy A2: Direct id:"theme" container without Fragment wrapper (v2.43.x+ resilience)
     theme_direct_pat = re.compile(
-        r'(return\s+([A-Za-z0-9_$]+)\.createElement\([A-Za-z0-9_$]+,\{[^}]{0,120}id:"theme"[^}]{0,120}\},'
-        r'\2\.createElement\([A-Za-z0-9_$]+,(?:null|\{[^}]{0,80}\}),)'
+        r'(return\s+([A-Za-z0-9_$]+)\.createElement\(\s*[A-Za-z0-9_$]+\s*,\s*\{[^}]{0,120}id:"theme"[^}]{0,120}\}\s*,\s*'
+        r'\2\.createElement\(\s*[A-Za-z0-9_$]+\s*,\s*(?:null|\{[^}]{0,80}\})\s*,)'
     )
     td_match = theme_direct_pat.search(content)
     if td_match:
